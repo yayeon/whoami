@@ -196,7 +196,21 @@
   @media (max-height: 560px) {
     #logo { top: 4cqh; right: 3cqw; }
     #title h1 { font-size: clamp(30px, min(15cqh, 8cqw), 80px); }
-    #tfoot { display: none; } #tmenu { top: auto; bottom: 20px; } .tbtn { font-size: 23px; padding: 2px 14px 2px 40px; } .tbtn small { display: none; } #loading { top: auto; bottom: 60px; }
+    #tfoot { display: none; } #tmenu { top: auto; bottom: 10px; gap: 0; } .tbtn { font-size: clamp(16px, 5.4cqh, 23px); padding: 0 14px 0 40px; } .tbtn small { display: none; } #loading { top: auto; bottom: 60px; }
+    /* 폰 가로 화면처럼 낮은 화면: 창이 잘리지 않게 작게 + 넘치면 스크롤 */
+    #tpanel, #pause .box { max-height: 94cqh; overflow-y: auto; overscroll-behavior: contain; padding: 12px 18px 12px; box-sizing: border-box; }
+    #tpanel { width: min(94cqw, 520px); } #tpanel.wide { width: min(96cqw, 760px); max-height: 94cqh; }
+    #pause .box { width: min(94cqw, 620px); }
+    #tpanel h2, #pause h2 { font-size: 24px; margin: 0 0 8px; }
+    #tpanel .q { font-size: 14px; margin-bottom: 8px; line-height: 1.45; }
+    #tpanel .pbtn, #pause .pbtn { font-size: 15px; padding: 6px 12px; }
+    #tpanel .row, #tpanel .col { margin-top: 8px; gap: 6px; }
+    #tpanel td { padding: 4px; font-size: 14px; }
+    #pause .list { grid-template-columns: 1fr 1fr; gap: 6px; }
+    #pause .vol { margin-top: 8px; padding-top: 6px; } #pause .sub { margin-top: 6px; }
+    .vol label { margin: 2px 0 4px; font-size: 14px; } .vol input { margin-top: 2px; } .vol .spd { margin: 2px 0 6px; font-size: 14px; } .vol .chk { font-size: 14px; }
+    .mp-code { font-size: 40px; margin: 0; } .mp-in { font-size: 30px; padding: 4px 0 4px .3em; } .mp-status { margin-top: 6px; font-size: 14px; }
+    .album { gap: 6px !important; }
   }
 
   /* ---------- 잠시 멈춤 ---------- */
@@ -558,10 +572,10 @@
 <template id="t-album"><h2>그림첩</h2><p class="q"></p></template>
 <template id="t-new"><h2>새 게임</h2><p class="q">저장된 이야기가 있어요.<br>새로 시작하면 지금까지의 진행이 지워져요.</p></template>
 </div>
-<script src="js/data.js?v=1205a"></script>
-<script src="js/fxbake.js?v=1205a"></script>
-<script src="js/fx.js?v=1205a"></script>
-<script src="js/net.js?v=1205a"></script>
-<script src="js/engine.js?v=1205a"></script>
+<script src="js/data.js?v=1205b"></script>
+<script src="js/fxbake.js?v=1205b"></script>
+<script src="js/fx.js?v=1205b"></script>
+<script src="js/net.js?v=1205b"></script>
+<script src="js/engine.js?v=1205b"></script>
 </body>
 </html>
