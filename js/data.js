@@ -633,7 +633,7 @@ async function greet(G, flag) {
 //  top 맵: tiles = 바라보고 조사할 칸 / side 맵: x0~x1 (땅 맨 위쪽에서)
 // ------------------------------------------------------------
 // 느낌표 위치 조정 (#mark 편집기에서 옮긴 값, 월드 좌표 차이 [x, y])
-const MARKPOS = {};
+const MARKPOS = {"curio_clock":[148,-15],"curio_doll":[26,-152],"curio_bottle":[-101,-54],"mirror":[-20,-61],"desk":[125,-118]};
 
 const CURIOS = [
   { id: 'clock', rect: [40, 60, 390, 470], lines: [
