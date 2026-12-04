@@ -109,10 +109,10 @@
   @keyframes bob { 50% { transform: translateY(4px); } }
 
   /* 미니 게임 (용기 내기·인사·호호·들기) */
-  #mini { position: fixed; left: 50%; bottom: max(24px, 5cqh); transform: translateX(-50%); z-index: 4; width: min(92cqw, 460px); padding: 14px 18px 12px;
+  #mini { position: fixed; left: 50%; bottom: max(18px, 4cqh); transform: translateX(-50%); z-index: 4; width: min(92cqw, 600px); padding: 12px 16px 10px;
     text-align: center; animation: tipin .35s cubic-bezier(.2,1.4,.5,1) both; cursor: pointer; touch-action: none; }
   #mini .mt { font: 700 26px/1.1 var(--hand); color: var(--wood); }
-  #mini canvas { position: static; inset: auto; display: block; width: 100%; height: auto; aspect-ratio: 560 / 200; margin: 6px 0 4px; image-rendering: auto; }
+  #mini canvas { position: static; inset: auto; display: block; width: 100%; height: auto; aspect-ratio: 600 / 260; margin: 6px 0 4px; border-radius: 8px; image-rendering: auto; }
   #mini .mi { font-size: 16px; }
   #mini.shake { animation: shake .35s linear; }
   @keyframes shake { 20% { transform: translate(calc(-50% - 6px), 0); } 40% { transform: translate(calc(-50% + 5px), 1px); } 60% { transform: translate(calc(-50% - 4px), 0); } 80% { transform: translate(calc(-50% + 3px), 0); } }
@@ -224,11 +224,18 @@
   #menu-close { margin-top: 12px; width: 100%; }
 
   /* ---------- 터치 패드 ---------- */
-  #pad { position: fixed; left: 0; right: 0; bottom: 0; display: none; justify-content: space-between; align-items: flex-end; z-index: 3;
+  #pad { position: fixed; left: 0; right: 0; bottom: 0; display: none; justify-content: flex-end; align-items: flex-end; z-index: 3;
     padding: 0 18px calc(18px + env(safe-area-inset-bottom)); pointer-events: none; }
   .touch #pad { display: flex; }
+  .mk-mode #pad, .mk-mode #tip { display: none !important; }
   body.talking #pad .dpad { visibility: hidden; }
-  .dpad { display: grid; grid-template-columns: repeat(3, 58px); grid-template-rows: repeat(3, 58px); gap: 2px; pointer-events: auto; }
+  /* 원형 조이스틱: 왼쪽 아래 어디를 눌러도 그 자리에 생기고, 떼지 않고 밀어서 360° 이동 */
+  .dpad { position: fixed; left: 0; bottom: 0; width: 46cqw; height: 62cqh; pointer-events: auto; touch-action: none; }
+  .stick { position: absolute; left: calc(18px + env(safe-area-inset-left)); bottom: calc(18px + env(safe-area-inset-bottom)); width: 132px; height: 132px; border-radius: 50%;
+    background: radial-gradient(circle, rgba(60,40,28,.18) 0 52%, rgba(60,40,28,.34) 53% 100%); border: 2px solid rgba(255,246,230,.55); opacity: .75; transition: opacity .2s; }
+  .stick.on { opacity: 1; transition: none; }
+  .knob { position: absolute; left: 50%; top: 50%; width: 58px; height: 58px; margin: -29px 0 0 -29px; border-radius: 50%;
+    background: radial-gradient(circle at 40% 35%, #fff6e6, #e8c9a0 70%); border: 2px solid #6b4630; box-shadow: 0 3px 8px rgba(0,0,0,.3); }
   .pb { border: 2px solid rgba(255,246,230,.55); border-radius: 14px; background: rgba(60,40,28,.38); color: #fff6e6; font-size: 20px; touch-action: none; }
   .pb.on { background: rgba(192,112,42,.7); }
   .dpad [data-key=up] { grid-area: 1/2; } .dpad [data-key=left] { grid-area: 2/1; }
@@ -236,6 +243,25 @@
   .abtns { display: flex; gap: 12px; align-items: flex-end; pointer-events: auto; }
   .abtns .pb { width: 78px; height: 78px; border-radius: 50%; font-family: inherit; font-size: 16px; line-height: 1.2; }
   .abtns .small { width: 54px; height: 54px; font-size: 13px; }
+
+
+  /* ---------- 직접 그리기 (종이봉투 얼굴) ---------- */
+  #draw { position: fixed; inset: 0; z-index: 7; display: flex; align-items: center; justify-content: center; gap: 3cqw; overflow: hidden; animation: fadein .5s both; }
+  #draw::before { content: ""; position: absolute; inset: -40px; background: url(assets/cards/draw_face.webp) center/cover; filter: blur(14px) brightness(.62); }
+  #draw > * { position: relative; }
+  #draw-cv { height: min(88cqh, 60cqw); aspect-ratio: 1; width: auto; touch-action: none; cursor: crosshair; border-radius: 16px;
+    background: #f6ead2; box-shadow: 0 12px 40px rgba(0,0,0,.45); }
+  #draw .tools { width: min(30cqw, 300px); padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; text-align: center; }
+  #draw .dt { font: 700 clamp(18px, 3.4cqh, 26px)/1.25 var(--hand); color: var(--wood); word-break: keep-all; }
+  #draw .ds { font-size: clamp(12px, 2cqh, 15px); opacity: .7; word-break: keep-all; margin-top: -6px; }
+  #draw .cols { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; justify-items: center; }
+  #draw .cols button { width: clamp(28px, 6cqh, 42px); aspect-ratio: 1; border-radius: 50%; border: 3px solid #fffaf0; box-shadow: 0 0 0 2px rgba(107,70,48,.35); cursor: pointer; }
+  #draw .cols button.on { box-shadow: 0 0 0 3px #6b4630; transform: scale(1.12); }
+  #draw .row { display: flex; gap: 8px; justify-content: center; }
+  #draw .row button, #draw .done { font: inherit; font-size: clamp(13px, 2.2cqh, 16px); padding: .45em .8em; border-radius: 8px; border: 2px solid #6b4630; background: #fffaf0; color: #3a2a20; cursor: pointer; }
+  #draw .row button.on { background: #6b4630; color: #fff3dc; }
+  #draw .done { background: var(--wood); color: #fff3dc; font-weight: 700; font-size: clamp(15px, 2.6cqh, 19px); padding: .6em 1em; }
+  @media (max-aspect-ratio: 4/3) { #draw { flex-direction: column; gap: 10px; } #draw-cv { height: min(60cqh, 88cqw); } #draw .tools { width: min(92cqw, 420px); padding: 10px; } }
 
   /* ---------- 컷신 / 수첩 / 엔딩 ---------- */
   .overlay { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(18,13,16,.78); cursor: pointer; z-index: 5; }
@@ -289,16 +315,30 @@
   @keyframes recin { from { opacity: 0; transform: translateX(-12px); } to { opacity: 1; transform: none; } }
   #rec-total { margin-top: 12px; text-align: center; font: 700 22px var(--hand); color: #a84a14; opacity: 0; animation: recin .5s ease forwards; }
   #record .hint { display: block; margin-top: 10px; text-align: center; color: var(--ink); opacity: .55; }
-  #ending { position: fixed; inset: 0; display: grid; place-content: start center; padding-top: 9cqh; text-align: center; gap: 18px; z-index: 6;
+  #ending { position: fixed; inset: 0; display: grid; place-content: end center; padding-bottom: 8cqh; text-align: center; gap: 14px; z-index: 6;
     background: #f8e2bf; color: var(--ink); animation: fadein 2s both; overflow: hidden; }
   #ending::before { content: ""; position: absolute; inset: -40px; background: url(assets/cards/back_cover.webp) center/cover; filter: blur(24px); }
-  #ending::after { content: ""; position: absolute; top: 0; left: 50%; height: 100%; aspect-ratio: 962/793; transform: translateX(-50%);
+  #ending::after { content: ""; position: absolute; top: 0; left: 50%; height: 100%; aspect-ratio: 1384/1092; transform: translateX(-50%);
     background: url(assets/cards/back_cover.webp) center/cover; -webkit-mask-image: linear-gradient(to right, transparent, #000 12%, #000 88%, transparent);
     mask-image: linear-gradient(to right, transparent, #000 12%, #000 88%, transparent); }
-  #ending > * { position: relative; z-index: 1; }
+  #ending > * { position: relative; z-index: 1; transform: translateX(-30cqh); }   /* 뒷표지 왼쪽 아래 빈자리 */
+  #end-face { display: none; }
+  /* 직접 그린 얼굴이 있으면: 뒷표지는 흐린 배경, 가운데에 내 그림 */
+  #ending.has-face { place-content: center; padding: 0; gap: 10px; }
+  #ending.has-face::before { filter: blur(34px) brightness(1.08) saturate(.9); }
+  #ending.has-face::after { display: none; }
+  #ending.has-face > * { transform: none; }
+  #ending.has-face #end-face { display: block; justify-self: center; height: 50cqh; width: auto; filter: drop-shadow(0 10px 18px rgba(80,40,10,.35));
+    animation: facein 1.2s .3s cubic-bezier(.2,1.3,.5,1) both, facebob 4s 1.6s ease-in-out infinite; transform-origin: 50% 90%; }
+  #ending .cap { font: 700 clamp(15px, 2.6cqh, 20px) var(--hand); color: var(--wood); opacity: .85; margin-top: -4px; }
+  #ending.has-face .cap { display: block; } #ending .cap { display: none; }
+  #ending .btns { display: flex; gap: 10px; justify-content: center; }
+  #ending #btn-save-face { display: none; } #ending.has-face #btn-save-face { display: inline-block; background: #fffaf0; color: var(--wood); border: 2px solid var(--wood); }
+  @keyframes facein { from { opacity: 0; transform: translateY(20px) scale(.85) rotate(-4deg); } }
+  @keyframes facebob { 0%, 100% { transform: rotate(-1.5deg); } 50% { transform: rotate(1.5deg) translateY(-4px); } }
   #ending h2 { margin: 0; font: 700 clamp(36px, 7.5cqh, 64px)/1.1 var(--hand); color: var(--wood); }
-  #ending p { margin: 0; font-size: 20px; opacity: .8; }
-  #ending button { justify-self: center; font: inherit; font-size: 17px; padding: 10px 22px; border-radius: 8px; border: 0;
+  #ending p { margin: 0; font-size: clamp(14px, 2.6cqh, 20px); opacity: .8; }
+  #ending button { justify-self: center; font: inherit; font-size: clamp(14px, 2.4cqh, 17px); padding: 0.6em 1.3em; border-radius: 8px; border: 0;
     background: var(--wood); color: #fff3dc; cursor: pointer; }
   @keyframes fadein { from { opacity: 0; } }
 
@@ -354,12 +394,9 @@
 <div id="banner"><b id="banner-name"></b></div>
 <div id="tip" class="paper" hidden><div class="ic">💡</div><div class="tx"><small id="tip-step"></small><span id="tip-text"></span></div></div>
 <div id="toast" class="paper" hidden></div>
-<div id="mini" class="paper" hidden><div class="mt" id="mini-title"></div><canvas id="mini-cv" width="560" height="200"></canvas><div class="mi" id="mini-hint"></div></div>
+<div id="mini" class="paper" hidden><div class="mt" id="mini-title"></div><canvas id="mini-cv" width="1200" height="520"></canvas><div class="mi" id="mini-hint"></div></div>
 <div id="pad">
-  <div class="dpad">
-    <button class="pb" data-key="up">▲</button><button class="pb" data-key="left">◀</button>
-    <button class="pb" data-key="right">▶</button><button class="pb" data-key="down">▼</button>
-  </div>
+  <div class="dpad" id="stick-zone"><div class="stick" id="stick"><div class="knob" id="knob"></div></div></div>
   <div class="abtns">
     <button class="pb small" data-key="run">달리기</button>
     <button class="pb" data-key="ok">말걸기<br>조사</button>
@@ -423,11 +460,23 @@
     <span class="hint"><span class="k-desk"><span class="key">Space</span> 또는 </span>눌러서 계속</span>
   </div>
 </div>
+<div id="draw" hidden>
+  <canvas id="draw-cv" width="900" height="900"></canvas>
+  <div class="tools paper">
+    <div class="dt">종이봉투에 내 얼굴을 그려 보세요</div>
+    <div class="ds">마우스나 손가락으로 쓱쓱! 삐뚤어져도 괜찮아요.</div>
+    <div class="cols" id="draw-cols"></div>
+    <div class="row" id="draw-size"><button data-w="9">가늘게</button><button data-w="18" class="on">보통</button><button data-w="34">굵게</button></div>
+    <div class="row"><button id="draw-undo">↶ 되돌리기</button><button id="draw-clear">다 지우기</button></div>
+    <button class="done" id="draw-done">다 그렸어요!</button>
+  </div>
+</div>
 <div id="ending" hidden>
-  <h2>제가 누군지 아세요?</h2>
+  <img id="end-face" alt="내가 그린 얼굴">
+  <div class="cap">오늘 내가 그린 내 얼굴</div>
   <p>아직 쓰지 않은 이야기가 남아 있으니까요.</p>
   <p style="font-size:16px;opacity:.55">— 끝 —</p>
-  <button id="btn-restart">처음부터 다시</button>
+  <div class="btns"><button id="btn-save-face">그림 저장하기</button><button id="btn-restart">처음부터 다시</button></div>
 </div>
 <div id="editor" hidden>
   <h4>통행 편집기</h4>
