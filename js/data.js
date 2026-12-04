@@ -412,7 +412,7 @@ const NPCS = [
     } },
 
   // ---- 4. 언덕 ----
-  { id: 'shepherd_far', far: true, sprite: 'shepherd', map: 'sheep_hill', x: 1110, y: 330, name: '형', look: { h: 0.6 },
+  { id: 'shepherd_far', far: true, sprite: 'shepherd', map: 'sheep_hill', x: 1110, y: 352, name: '형', look: { h: 1.0 },
     when: st => st.step === 4, mark: () => true, talk: async G => {} },
   { id: 'shepherd', sprite: 'shepherd', map: 'hill_top', x: 760, y: 700, name: '형',
     look: { hair: '#6a4630', skin: '#eec39e', top: '#d9c49a', bottom: '#5b6b8a', h: 1.25},
@@ -524,7 +524,7 @@ const NPCS = [
         G.goal('흩어진 나무 조각을 옮기자 (0/3)');
         return;
       }
-      if (st.count.logs < 3) return G.say([P('나무꾼 아저씨', '허허, 그러다 다칠라.')]);
+      if ((st.count.logs || 0) < 3) return G.say([P('나무꾼 아저씨', '허허, 그러다 다칠라. 주변에 흩어진 나무 조각부터 옮겨 주겠니?')]);
       await G.card('wood_help', '저는 흩어진 나무 조각을 하나씩 모아 아저씨 곁에 가지런히 쌓아 드렸습니다.');
       await G.say([
         N('저는 가방에서 물을 꺼내 아저씨에게 건넸습니다.'),
@@ -604,7 +604,7 @@ const LOUD = {   // 큰 목소리로 인사했을 때 사람마다 다른 반응
   '꽃집 할머니': N('할머니 손에 든 꽃다발이 같이 웃는 것처럼 살랑 흔들렸습니다.'),
 };
 async function hello(G, who, reply, softReply) {
-  const r = await G.mini('greet');
+  const r = await G.mini('greet', { sprite: { '채소가게 아주머니': 'lady', '빵집 아저씨': 'baker', '꽃집 할머니': 'granny' }[who], who });
   if (r === 'great') await G.say([ME('안녕하세요!!', F.기쁨), P(who, reply), LOUD[who]]);
   else if (r === 'good') await G.say([ME('안녕하세요!', F.기쁨), P(who, reply)]);
   else await G.say([ME('아… 안녕하세요…', F.불안), P(who, softReply)]);
@@ -632,6 +632,9 @@ async function greet(G, flag) {
 //  조사 지점
 //  top 맵: tiles = 바라보고 조사할 칸 / side 맵: x0~x1 (땅 맨 위쪽에서)
 // ------------------------------------------------------------
+// 느낌표 위치 조정 (#mark 편집기에서 옮긴 값, 월드 좌표 차이 [x, y])
+const MARKPOS = {};
+
 const CURIOS = [
   { id: 'clock', rect: [40, 60, 390, 470], lines: [
       ME('이건 뭐예요?', F.놀람), P('할머니', '아주 오래전에 쓰던 시계란다.'),
@@ -646,7 +649,7 @@ const CURIOS = [
 ];
 
 const EXAMINES = [
-  ...CURIOS.map(c => ({ map: 'antique_shop', tiles: c.tiles, rect: c.rect, mark: st => st.step === 8 && !st.flags['curio_' + c.id], run: async G => {
+  ...CURIOS.map(c => ({ key: 'curio_' + c.id, map: 'antique_shop', tiles: c.tiles, rect: c.rect, mark: st => st.step === 8 && !st.flags['curio_' + c.id], run: async G => {
       if (G.st.step !== 8) return;
       await G.say(c.lines);
       if (!G.st.flags['curio_' + c.id]) {
@@ -655,7 +658,7 @@ const EXAMINES = [
         G.goal(G.st.count.curios < 3 ? `신기한 물건 구경하기 (${G.st.count.curios}/3)` : '할머니에게 말을 걸어 보자');
       }
     } })),
-  { map: 'hero_house', rect: [1290, 60, 1536, 645], mark: st => st.step === 10, run: async G => {   // 거울 (옷장 옆)
+  { key: 'mirror', map: 'hero_house', rect: [1290, 60, 1536, 645], mark: st => st.step === 10, run: async G => {   // 거울 (옷장 옆)
       if (G.st.step !== 10) return G.say([N('옷장 옆에 작은 거울이 걸려 있었습니다.')]);
       await G.say([N('저는 아무 말 없이 거울 앞으로 갔습니다.'),
                    N('아침부터 머리에 쓰고 있던 종이봉투는 이제 제 손에 들려 있었습니다.')]);
@@ -671,13 +674,14 @@ const EXAMINES = [
       await G.say([N('그날 밤.')]);
       G.goal('식탁에 앉아 봉투를 꺼내 보자');
     } },
-  { map: 'hero_house', rect: [0, 430, 360, 700], mark: st => st.step === 11, run: async G => {   // 식탁 (책상)
+  { key: 'desk', map: 'hero_house', rect: [0, 430, 360, 700], mark: st => st.step === 11, run: async G => {   // 식탁 (책상)
       if (G.st.step !== 11) return G.say([N('식탁 위에 작은 화분이 놓여 있었습니다.')]);
       await G.say([
         N('저는 책상 앞에 앉았습니다. 그리고 아침부터 비어 있던 종이봉투를 책상 위에 올려놓았습니다.'),
         N('연필을 손에 쥐고 잠시 생각했습니다. 이번에는 무엇을 그려야 할지 알고 있었습니다.'),
       ]);
-      await G.card('draw_face', '저는 종이봉투에 눈을 그리고, 코를 그리고, 입을 그렸습니다.');
+      const face = await G.drawFace();   // 직접 그리기 (아무것도 안 그리면 원래 그림)
+      await G.card('draw_face', '저는 종이봉투에 눈을 그리고, 코를 그리고, 입을 그렸습니다.', face);
       await G.say([
         N('조금 삐뚤어지고 어딘가 어색했지만 다시 지우지는 않았습니다. 제가 직접 그린 제 얼굴이니까요.'),
         N('그림을 다 그린 뒤 저는 수첩을 다시 펼쳤습니다.'),
