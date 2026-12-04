@@ -618,6 +618,7 @@
   // ---------------- draw ----------------
   const PATTERN = [1, 0, 1, 2];
   function draw() {
+    MK.hits = [];   // 이번 화면에 그린 느낌표들 (사람 머리 위 + 물건)
     ctx.fillStyle = '#16111a'; ctx.fillRect(0, 0, CW, CH);
     if (!S.map) return;
     const s = S.scale, cx = S.cam.x, cy = S.cam.y;
@@ -637,7 +638,6 @@
     items.push({ y: S.hero.y, draw: () => drawHero(...W2S(S.hero.x, S.hero.y), k) });
     items.sort((a, b) => a.y - b.y).forEach(i => i.draw());
     // 조사할 수 있는 물건 위 느낌표
-    MK.hits = [];
     EXAMINES.forEach((ex, i) => {
       if (ex.map !== S.mapId || !ex.mark || !(MARKED || ex.mark(S.st))) return;
       let wx, wy;
