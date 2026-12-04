@@ -2,11 +2,11 @@
 //  엔진 — 이동, 카메라(화면 꽉 채우기), 맵 이동, 대화·연출, 수첩, 인물
 // ============================================================
 (() => {
-  const EDIT = false;   // 공개판: 편집기 없음 (느낌표 편집 #mark 만 허용)
+  const EDIT = false;   // 공개판: 편집기·맵 이동 없음
   const FXED = false;
   const FXED_EARLY = FXED;          // 움직임 편집기
-  const MARKED = location.hash === '#mark';   // 느낌표 위치 편집기
-  const DEBUG = MARKED;
+  const MARKED = false;   // 공개판: 느낌표 편집기 없음
+  const DEBUG = false;
   addEventListener('hashchange', () => location.reload());   // 주소 끝 #mark 등을 바꾸면 바로 다시 열기
   const SIDE_SPEED = 330, TOP_SPEED = 190;
   const RUN_MULT = 1.5;                      // 달리기 배율   // 이동 속도 (배경 픽셀 / 초)
