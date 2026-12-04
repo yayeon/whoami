@@ -541,12 +541,13 @@ const NPCS = [
     } },
   ...[[520, 660], [1000, 690], [1300, 620]].map(([x, y], i) => ({
     id: 'log' + i, map: 'forest_path', x, y, name: '나무 조각', log: true,
-    when: st => st.step === 7 && st.flags.wc_talk && !st.flags['log' + i],
-    mark: () => true,
+    when: st => st.step === 7 && !st.flags['log' + i],          // 처음부터 길에 놓여 있음 (갑자기 생기지 않게)
+    mark: st => !!st.flags.wc_talk,
     talk: async G => {
-      await G.mini('lift');
+      if (!G.st.flags.wc_talk) return G.say([N('길 여기저기에 나무 조각이 흩어져 있었습니다.')]);
+      G.st.flags['log' + i] = true;                              // 미니 게임 동안 길 위 나무 조각은 사라지고 그림 속에서 들어 올림
+      const r = await G.mini('lift');
       G.sfx('logs', 0.4);
-      G.st.flags['log' + i] = true;
       G.st.count.logs = (G.st.count.logs || 0) + 1;
       G.toast('나무 조각을 길옆으로 옮겼어요');
       G.goal(G.st.count.logs < 3 ? `흩어진 나무 조각을 옮기자 (${G.st.count.logs}/3)` : '나무꾼 아저씨에게 가 보자');

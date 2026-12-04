@@ -169,7 +169,7 @@
   }
   // 화면을 어둡게 했다가 밝히며, 중간에 fn 실행
   function fadeDo(fn) { return new Promise(res => { S.fading = { t: 0, fn, res, done: false }; }); }
-  function transfer(id, at, dir) { if (!S.fading) fadeDo(() => enterMap(id, at, dir)); }
+  function transfer(id, at, dir) { if (MP.guest) return nudge('1P와 같이 다음 장면으로 가요!'); if (!S.fading) fadeDo(() => enterMap(id, at, dir)); }
 
   function tileAt(m, px, py) {
     const g = m.gcell || TILE, row = m.grid[Math.floor(py / g)];
@@ -263,14 +263,246 @@
     return best;
   }
 
+  // ================= 친구와 하기 (온라인 2인: 1P 방장 = 초록 옷, 2P 친구 = 파란 옷) =================
+  //  방장(1P)이 이야기를 진행하고, 친구(2P) 화면은 방장의 대사·컷신·미니 게임을 그대로 따라 보여 줌.
+  //  2P도 같은 맵을 자유롭게 걷고, 사람에게 말을 걸면 방장 쪽에서 이야기가 이어짐.
+  const MP = { on: false, host: false, guest: false, started: false,
+    other: { x: 0, y: 0, tx: 0, ty: 0, dir: 'down', moving: false, anim: 0, map: null, seen: false },
+    rin: { tap: 0, hold: false, L: 0, R: 0 }, lastHold: false, sendT: 0, msT: 0, stT: 0, uiKey: '', stKey: '', dlgId: 0, goal: '', lastStep: 0 };
+  const P_COL = { 1: '#5f8a3a', 2: '#3f6fb0' };
+  if (DEBUG) window.MP = MP;
+  // 2P 옷: 주인공 그림의 초록 멜빵바지만 파랗게 (머리·가방·셔츠는 그대로)
+  const TINT = {};
+  function tintSheet(img) {
+    const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+    const x = c.getContext('2d'); x.drawImage(img, 0, 0);
+    const d = x.getImageData(0, 0, c.width, c.height), p = d.data;
+    for (let i = 0; i < p.length; i += 4) {
+      if (p[i + 3] < 10) continue;
+      const r = p[i] / 255, g = p[i + 1] / 255, b = p[i + 2] / 255, mx = Math.max(r, g, b), mn = Math.min(r, g, b), dd = mx - mn + 1e-6;
+      let h = mx === r ? ((g - b) / dd) % 6 : mx === g ? (b - r) / dd + 2 : (r - g) / dd + 4; h *= 60; if (h < 0) h += 360;
+      const s = dd / (mx + 1e-6), v = mx;
+      const w = Math.min(1, Math.max(0, (h - 33) / 3)) * Math.min(1, Math.max(0, (64 - h) / 4)) * Math.min(1, Math.max(0, (s - 0.12) / 0.06)) * Math.min(1, Math.max(0, (0.8 - v) / 0.08));
+      if (w <= 0) continue;
+      const S2 = Math.min(1, s * 1.25), V2 = Math.min(1, v * 0.92), H2 = 212;
+      const C = V2 * S2, X = C * (1 - Math.abs((H2 / 60) % 2 - 1)), m = V2 - C;   // 212° → (0, X, C)
+      const nr = m, ng = X + m, nb = C + m;
+      p[i] = (r * (1 - w) + nr * w) * 255; p[i + 1] = (g * (1 - w) + ng * w) * 255; p[i + 2] = (b * (1 - w) + nb * w) * 255;
+    }
+    x.putImageData(d, 0, 0); return c;
+  }
+  const meSheet = () => { const key = LOOKS[S.look].char, im = IMG['char:' + key]; return MP.guest ? (TINT[key] || (TINT[key] = tintSheet(im))) : im; };
+  const otherSheet = () => { const key = LOOKS[S.look].char, im = IMG['char:' + key]; return MP.host ? (TINT[key] || (TINT[key] = tintSheet(im))) : im; };
+  function drawOther(sx, sy, k) {
+    const o = MP.other, sheet = otherSheet(); if (!sheet) return;
+    const fr = o.moving ? PATTERN[Math.floor(o.anim) % 4] : 1, fw = sheet.width / 3, fh = sheet.height / 4;
+    shadow(sx, sy, 22 * k, 8 * k);
+    const dw = 96 * k, dh = 96 * k * fh / fw;
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(sheet, fr * fw, DIR_ROW[o.dir] * fh, fw, fh, Math.round(sx - dw / 2), Math.round(sy - dh + 2 * k), Math.round(dw), Math.round(dh));
+    ctx.imageSmoothingEnabled = false;
+  }
+  function pTag(x, y, n, k) {   // 머리 위 '1P' '2P' 표
+    const t = n + 'P', f = Math.max(11, Math.round(13 * k / (S.map.type === 'side' ? SIDE_CHAR : TOP_CHAR) * 0.9));
+    ctx.save(); ctx.font = `700 ${f}px "Gowun Dodum", sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const w = ctx.measureText(t).width + f * 0.9, h = f * 1.5;
+    ctx.fillStyle = P_COL[n]; ctx.globalAlpha = 0.92; ctx.beginPath(); ctx.roundRect(x - w / 2, y - h, w, h, h / 2); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(x - 4, y - 1); ctx.lineTo(x + 4, y - 1); ctx.lineTo(x, y + 5); ctx.fill();
+    ctx.globalAlpha = 1; ctx.fillStyle = '#fffaf0'; ctx.fillText(t, x, y - h / 2 + 1); ctx.restore();
+  }
+  const noFace = st => { const o = Object.assign({}, st); delete o.face; delete o.faces; return o; };
+  const miniSnap = M => { const o = {}; for (const k in M) if (typeof M[k] !== 'function') o[k] = M[k]; return o; };
+
+  function mpUpdate(dt) {
+    const o = MP.other;
+    if (o.seen) {
+      if (Math.hypot(o.tx - o.x, o.ty - o.y) > 260) { o.x = o.tx; o.y = o.ty; }
+      o.x += (o.tx - o.x) * Math.min(1, dt * 12); o.y += (o.ty - o.y) * Math.min(1, dt * 12);
+      o.anim = o.moving ? o.anim + dt * 7 : 0;
+    }
+    MP.sendT -= dt;
+    if (MP.sendT <= 0) { MP.sendT = 1 / 12; const h = S.hero; NET.send('pos', { x: Math.round(h.x), y: Math.round(h.y), dir: h.dir, moving: h.moving, map: S.mapId, look: S.look }); }
+    if (MP.host) {
+      MP.stT -= dt;
+      if (MP.stT <= 0) {
+        MP.stT = 0.25;
+        const st = JSON.stringify(noFace(S.st)); if (st !== MP.stKey) { MP.stKey = st; NET.send('st', JSON.parse(st)); }
+        NET.send('npc', { off: S.off, dir: S.npcDir, goal: S.goalText, tint: S.st.tint });
+      }
+      const u = hostUi(), key = JSON.stringify(u);
+      if (key !== MP.uiKey) { MP.uiKey = key; NET.send('ui', u); }
+      if (S.mini) { MP.msT -= dt; if (MP.msT <= 0) { MP.msT = 1 / 20; NET.send('ms', miniSnap(S.mini)); } }
+    } else if (MP.guest && o.map && o.map !== S.mapId && !S.fading) {   // 방장을 따라 다음 장면으로
+      const at = [o.tx - 60, o.ty];
+      if (!S.map) enterMap(o.map, at, o.dir); else fadeDo(() => enterMap(o.map, at, o.dir));
+    }
+  }
+  function hostUi() {
+    const d = S.dialog, ov = S.overlay;
+    return {
+      dlg: d ? { id: d.id, i: d.i, lines: d.lines } : null,
+      ov: ov && ov.info ? ov.info : null,
+      mini: S.mini ? { type: S.mini.type, opt: S.mini.opt, title: $('mini-title').textContent } : null,
+      draw: !!S.drawing, end: !!S.st.ended,
+    };
+  }
+  function guestUi(u) {
+    if (u.dlg) {
+      if (!S.dialog || S.dialog.id !== u.dlg.id) S.dialog = { lines: u.dlg.lines, i: u.dlg.i, shown: 0, id: u.dlg.id, remote: true };
+      else if (S.dialog.i !== u.dlg.i) { S.dialog.i = u.dlg.i; S.dialog.shown = 0; }
+    } else S.dialog = null;
+    const ov = u.ov, cur = S.overlay;
+    if (cur && cur.remote && (!ov || JSON.stringify(cur.info) !== JSON.stringify(ov))) { cur.el.hidden = true; S.overlay = null; }
+    if (ov && !S.overlay) {
+      if (ov.kind === 'card') {
+        $('card-img').src = ov.src || IMG['card:' + ov.img].src; $('card-text').textContent = ov.text;
+        $('card-img').classList.toggle('clear', !!ov.src || CARD_PNG.includes(ov.img));
+        $('card').hidden = false; playSfx('page', 0.45);
+        S.overlay = { el: $('card'), res() {}, remote: true, info: ov };
+      } else if (ov.kind === 'note') {
+        openNotebook(ov.fresh); Object.assign(S.overlay, { remote: true, info: ov });
+      }
+    }
+    if (u.mini && !S.mini) {
+      const I = MINI_INFO[u.mini.type];
+      $('mini-title').textContent = u.mini.title || I.title; $('mini-hint').innerHTML = I.mp;
+      $('mini').hidden = false; for (const k in pressed) pressed[k] = false;
+      S.mini = { type: u.mini.type, opt: u.mini.opt || {}, t: 0, g: 0, done: null, doneT: 0, pops: [], remote: true };
+    } else if (!u.mini && S.mini) { $('mini').hidden = true; S.mini = null; keys.ok = false; }
+    $('mp-wait').hidden = !u.draw; if (u.draw) $('mp-wait').textContent = '1P가 종이봉투에 얼굴을 그리는 중이에요…';
+    if (u.end && !MP.ended) { MP.ended = true; showEnding(); }
+    renderDialog();
+  }
+  function guestMini() {   // 2P: 누른 것만 방장에게 보내고, 그림은 방장이 보낸 상태로
+    const tap = take('ok'), L = take('left'), R = take('right'), hold = !!keys.ok;
+    if (tap || L || R || hold !== MP.lastHold) NET.send('in', { tap, L, R, hold });
+    MP.lastHold = hold;
+    drawMini();
+  }
+  function guestAct() {   // 2P가 Space: 가까운 사람/물건 이야기를 방장 쪽에서 이어 줌
+    const npc = nearestNpc();
+    if (npc) { NET.send('act', { npc: npc.id }); return; }
+    const ex = findExamine();
+    if (ex) NET.send('act', { ex: EXAMINES.indexOf(ex) });
+  }
+  NET.on('pos', d => { const o = MP.other; o.tx = d.x; o.ty = d.y; o.dir = d.dir; o.moving = d.moving; o.map = d.map;
+    if (!o.seen) { o.x = d.x; o.y = d.y; o.seen = true; } if (MP.guest && d.look && d.look !== S.look) S.look = d.look; });
+  NET.on('st', st => {
+    if (!MP.guest) return;
+    const prev = S.st.step, face = S.st.face;
+    S.st = st; if (face) S.st.face = face; S.st.tut = TUT.length;
+    if (MP.started && st.step > prev) { playSfx('chime', 0.6); burst(true); }
+    updateProgress();
+    if (S.st.notes.length || S.st.step >= 3) $('btn-note').hidden = false;
+  });
+  NET.on('npc', d => { if (!MP.guest) return; S.off = d.off || {}; S.npcDir = d.dir || {}; if ((d.goal || '') !== S.goalText) setGoal(d.goal); });
+  NET.on('ui', u => { if (MP.guest) guestUi(u); });
+  NET.on('ms', m => { if (MP.guest && S.mini) Object.assign(S.mini, m); });
+  NET.on('ok', () => { if (MP.host && (S.dialog || S.overlay)) pressed.ok = true; });
+  NET.on('in', d => { if (!MP.host || !S.mini) return; const r = MP.rin; if (d.tap) r.tap++; if (d.L) r.L++; if (d.R) r.R++; r.hold = !!d.hold; });
+  NET.on('act', a => {
+    if (!MP.host || S.dialog || S.overlay || S.busy || S.mini || S.fading || S.drawing) return;
+    if (a.npc) { const n = visibleNpcs().find(q => q.id === a.npc); if (n && n.talk) run(n.talk); }
+    else if (a.ex >= 0) { const e = EXAMINES[a.ex]; if (e && e.map === S.mapId) run(e.run); }
+  });
+  NET.on('full', () => { mpStatus('그 방에는 이미 친구가 있어요.', true); NET.leave(); });
+  NET.on('start', () => { if (NET.role === 'guest') mpGuestBegin(); });
+  NET.on('close', () => {
+    if (MP.started && MP.host) { toast('2P와 연결이 끊겼어요. 혼자 계속해요'); MP.on = false; MP.other.seen = false; $('mp-chip').hidden = true; }
+    else if (MP.started && MP.guest) { $('mp-wait').hidden = false; $('mp-wait').textContent = '1P와 연결이 끊겼어요. 처음 화면으로 돌아가요…'; setTimeout(() => location.reload(), 2500); }
+    else if (T.panel === 'host') { mpStatus('친구가 나갔어요. 다시 기다리는 중…'); $('mp-go') && ($('mp-go').disabled = true); NET.leave(); mpHost(); }
+    else if (T.panel === 'join') mpStatus('연결이 끊겼어요.', true);
+  });
+
+  // ---- 시작 화면: 새 게임 → 혼자 / 친구와 → 방 만들기·들어가기 ----
+  function mpPanel(kind, html, btns) {
+    const el = $('tpanel');
+    T.panel = kind; T.sel = 0; el.classList.remove('wide');
+    el.innerHTML = html;
+    const row = document.createElement('div'); row.className = btns.length === 2 ? 'row' : 'col';
+    btns.forEach(([t, act, id]) => { const b = document.createElement('button'); b.className = 'pbtn paper'; b.textContent = t; b.dataset.a = act; if (id) b.id = id;
+      b.onclick = e => { e.stopPropagation(); tPanelAct(act); }; b.onpointerenter = () => { T.sel = tBtns().indexOf(b); tMark(); }; row.append(b); });
+    el.append(row); el.hidden = false; $('tmenu').hidden = true; tMark(); playSfx('click', 0.35);
+  }
+  const mpStatus = (t, err) => { const s = $('mp-status'); if (s) { s.textContent = t; s.classList.toggle('err', !!err); } };
+  function mpMode() {
+    mpPanel('mode', '<h2>새 게임</h2><p class="q">누구와 함께 할까요?</p>',
+      [['혼자 하기', 'mp:solo'], ['친구와 하기 (온라인)', 'mp:net'], ['돌아가기', 'back']]);
+  }
+  function mpNet() {
+    NET.leave();
+    mpPanel('net', '<h2>친구와 하기</h2><p class="q">한 명이 <b>방을 만들고</b>, 친구가 <b>방 코드</b>를 넣어 들어와요.<br><small>방을 만든 사람이 <b style="color:#5f8a3a">1P (초록 옷)</b>, 들어온 친구가 <b style="color:#3f6fb0">2P (파란 옷)</b></small></p>',
+      [['방 만들기', 'mp:host'], ['방 들어가기', 'mp:join'], ['돌아가기', 'mp:mode']]);
+  }
+  async function mpHost() {
+    mpPanel('host', '<h2>방 만들기</h2><p class="q">친구에게 이 코드를 알려 주세요</p><div class="mp-code" id="mp-code">····</div><p class="mp-status" id="mp-status">방을 만드는 중…</p>',
+      [['같이 시작하기', 'mp:go', 'mp-go'], ['나가기', 'mp:net']]);
+    $('mp-go').disabled = true;
+    try {
+      const code = await NET.host();
+      if (T.panel !== 'host') return;
+      $('mp-code').textContent = code; mpStatus('친구를 기다리는 중…');
+    } catch (e) { mpStatus(e.message, true); }
+  }
+  NET.on('open', () => {
+    if (T.panel === 'host') { mpStatus('2P 친구가 들어왔어요!'); $('mp-go').disabled = false; T.sel = 0; tMark(); playSfx('chime', 0.5); }
+    if (T.panel === 'join') { mpStatus('연결됐어요! 1P가 시작하기를 기다리는 중…'); playSfx('chime', 0.5); }
+  });
+  function mpJoin() {
+    NET.leave();
+    mpPanel('join', '<h2>방 들어가기</h2><p class="q">친구가 알려 준 방 코드 4자리</p><input id="mp-in" class="mp-in" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="0000"><p class="mp-status" id="mp-status"></p>',
+      [['들어가기', 'mp:joingo', 'mp-joingo'], ['돌아가기', 'mp:net']]);
+    const inp = $('mp-in');
+    inp.oninput = () => { inp.value = inp.value.replace(/\D/g, '').slice(0, 4); };
+    inp.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') tPanelAct('mp:joingo'); if (e.key === 'Escape') tPanelAct('mp:net'); };
+    inp.onclick = e => e.stopPropagation();
+    setTimeout(() => inp.focus(), 50);
+  }
+  async function mpJoinGo() {
+    const code = ($('mp-in') || {}).value || '';
+    if (!/^\d{4}$/.test(code)) return mpStatus('숫자 4자리를 넣어 주세요.', true);
+    if (NET.connected) return;
+    $('mp-joingo').disabled = true; mpStatus('연결하는 중…');
+    try { await NET.join(code); }
+    catch (e) { NET.leave(); mpStatus(e.message, true); const b = $('mp-joingo'); if (b) b.disabled = false; }
+  }
+  function mpAct(a) {
+    if (a === 'mp:mode') { NET.leave(); return mpMode(); }
+    if (a === 'mp:solo') { if (!$('btn-continue').disabled) tPanel('new'); else begin(false); return; }
+    if (a === 'mp:net') return mpNet();
+    if (a === 'mp:host') return mpHost();
+    if (a === 'mp:join') return mpJoin();
+    if (a === 'mp:joingo') return mpJoinGo();
+    if (a === 'mp:go') {
+      if (!NET.connected) return;
+      Object.assign(MP, { on: true, host: true, guest: false, started: true });
+      NET.send('start', {});
+      $('mp-chip').hidden = false; $('mp-chip').innerHTML = '<b style="background:#5f8a3a">1P</b> 친구와 함께';
+      begin(false);
+    }
+  }
+  function mpGuestBegin() {
+    Object.assign(MP, { on: true, host: false, guest: true, started: true });
+    const go = () => {
+      ensureFull();
+      S.started = true; $('title').classList.add('out'); setTimeout(() => $('title').hidden = true, 700);
+      for (const k in keys) keys[k] = false; for (const k in pressed) pressed[k] = false;
+      S.look = START.look; S.st.tut = TUT.length;
+      showHud(); if (AC) AC.resume();
+      $('mp-chip').hidden = false; $('mp-chip').innerHTML = '<b style="background:#3f6fb0">2P</b> 친구와 함께';
+    };
+    if (ALLDONE) go(); else { $('tpanel').hidden = true; $('loading').hidden = false; $('title-hint').textContent = '그림책을 펼치는 중…'; ALL.then(go); }
+  }
+
   // ---------------- script api (G) ----------------
   function run(fn) {
+    if (MP.guest) return Promise.resolve();   // 2P는 이야기를 직접 진행하지 않음 (방장 화면을 따라감)
     S.busy++;
     return Promise.resolve().then(() => fn(G)).catch(e => console.error(e)).finally(() => { S.busy--; });
   }
   const G = {
     get st() { return S.st; },
-    say: lines => new Promise(res => { S.dialog = { lines, i: 0, shown: 0, then: res }; renderDialog(); }),
+    say: lines => new Promise(res => { S.dialog = { lines, i: 0, shown: 0, then: res, id: ++MP.dlgId }; renderDialog(); }),
     goal: t => setGoal(t),
     setStep: n => { if (n > S.st.step && S.started) { playSfx('chime', 0.6); burst(true); } S.st.step = n; updateProgress(); save(); },
     look: k => { if ((S.look === 'bag') !== (k === 'bag') && S.started) playSfx('bag', 0.5); S.look = k; },
@@ -282,7 +514,7 @@
       $('card-img').src = src || IMG['card:' + img].src; $('card-text').textContent = text;
       try { const sn = JSON.parse(localStorage.getItem('whoami-seen') || '{}'); sn[img] = text; localStorage.setItem('whoami-seen', JSON.stringify(sn)); } catch (e) {}
       $('card-img').classList.toggle('clear', !!src || CARD_PNG.includes(img));
-      $('card').hidden = false; S.overlay = { el: $('card'), res };
+      $('card').hidden = false; S.overlay = { el: $('card'), res, info: { kind: 'card', img, text, src: src || null } };
       playSfx('page', 0.45);
     }),
     tint: mode => { S.st.tint = mode; save(); },
@@ -323,6 +555,7 @@
     if (d.shown < line.t.length) d.shown = Math.min(line.t.length, d.shown + dt * TSPEED);
     if (take('ok')) {
       if (d.shown < line.t.length) d.shown = line.t.length;
+      else if (d.remote) { NET.send('ok'); playSfx('click', 0.2); }
       else if ((playSfx('click', 0.28), ++d.i >= d.lines.length)) { const t = d.then; S.dialog = null; renderDialog(); t && t(); return; }
       else d.shown = 0;
     }
@@ -345,7 +578,7 @@
     $('notebook').hidden = false;
     $('btn-note').classList.remove('pulse'); tutEvent('note');
     renderDialog();
-    return new Promise(res => { S.overlay = { el: $('notebook'), res }; document.body.classList.add('talking'); });
+    return new Promise(res => { S.overlay = { el: $('notebook'), res, info: { kind: 'note', fresh: fresh === undefined ? null : fresh, n: S.st.notes.length } }; document.body.classList.add('talking'); });
   }
   $('btn-note').onclick = () => { if (!S.busy && !S.dialog && !S.overlay) run(() => openNotebook(null)); };
 
@@ -434,7 +667,8 @@
     { ic: '🐶', d: r => ({ great: '한 번도 물러서지 않았어요', good: '후들후들, 그래도 해냈어요', soft: '무서웠지만 한 걸음 나아갔어요' })[r.courage] || '여자아이를 지켜 주었어요', s: r => STARS[r.courage] },
     { ic: '👋', d: r => r.greet && r.greet.length ? `큰 목소리로 인사한 사람: ${r.greet.filter(g => g === 'great').length}명` : '시장 사람들에게 인사했어요',
       s: r => r.greet && r.greet.length ? Math.round(r.greet.reduce((a, g) => a + STARS[g], 0) / r.greet.length) : 0 },
-    { ic: '🪵', d: () => '흩어진 나무 조각 3개를 모두 옮겼어요' },
+    { ic: '🪵', d: r => r.lift && r.lift.length ? `번쩍 든 나무 조각: ${r.lift.filter(g => g === 'great').length}개 / 3개` : '흩어진 나무 조각 3개를 모두 옮겼어요',
+      s: r => r.lift && r.lift.length ? Math.round(r.lift.reduce((a, g) => a + STARS[g], 0) / r.lift.length) : 0 },
     { ic: '🔍', d: () => '신기한 물건 3개를 구경했어요' },
   ];
   function showRecord() {
@@ -524,6 +758,7 @@
   // ---------------- update ----------------
   function update(dt) {
     S.t += dt;
+    if (MP.on) mpUpdate(dt);
     stepMusic(dt);
     ambientUpdate();
     if (S.fading) {
@@ -546,10 +781,10 @@
     if (menuOpen) return;
     if (S.drawing) { for (const k in pressed) pressed[k] = false; return; }
     if (S.overlay) {
-      if (take('ok')) { const o = S.overlay; o.el.hidden = true; S.overlay = null; renderDialog(); o.res(); }
+      if (take('ok')) { const o = S.overlay; if (o.remote) NET.send('ok'); else { o.el.hidden = true; S.overlay = null; renderDialog(); o.res(); } }
       tutUpdate(dt); return;
     }
-    if (S.mini) { stepMini(dt); S.hero.moving = false; tutUpdate(dt); return; }
+    if (S.mini) { if (S.mini.remote) guestMini(); else stepMini(dt); S.hero.moving = false; tutUpdate(dt); return; }
     if (S.dialog) { stepDialog(dt); S.hero.moving = false; tutUpdate(dt); return; }
     if (DEBUG && take('look')) {
       const order = Object.keys(LOOKS);
@@ -559,6 +794,7 @@
     if (S.busy) { S.hero.moving = false; take('ok'); tutUpdate(dt); return; }
     if (take('note') && !$('btn-note').hidden) { run(() => openNotebook(null)); return; }
 
+    if (!S.map) return;   // 2P: 방장이 첫 장면에 들어갈 때까지 기다림
     const h = S.hero, m = S.map;
     let vx = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
     let vy = (keys.down ? 1 : 0) - (keys.up ? 1 : 0);
@@ -611,7 +847,7 @@
     } else h.anim = 0;
     stepSounds();
     tutUpdate(dt);
-    if (take('ok')) tryAction();
+    if (take('ok')) { if (MP.guest) guestAct(); else tryAction(); }
     updateCamera(false);
   }
 
@@ -636,7 +872,14 @@
     // y 순서대로 그리기
     const items = visibleNpcs().map(n => ({ y: n.y + oy(n), draw: () => drawNpc(n, ...W2S(n.x + ox(n), n.y + oy(n)), k) }));
     items.push({ y: S.hero.y, draw: () => drawHero(...W2S(S.hero.x, S.hero.y), k) });
+    const otherHere = MP.on && MP.other.seen && MP.other.map === S.mapId;
+    if (otherHere) items.push({ y: MP.other.y, draw: () => drawOther(...W2S(MP.other.x, MP.other.y), k) });
     items.sort((a, b) => a.y - b.y).forEach(i => i.draw());
+    if (MP.on) {   // 1P·2P 표 (머리 위)
+      const tagH = 96 * k * 1.02;
+      const [mx, my] = W2S(S.hero.x, S.hero.y); pTag(mx, my - tagH, MP.host ? 1 : 2, k);
+      if (otherHere) { const [ox2, oy2] = W2S(MP.other.x, MP.other.y); pTag(ox2, oy2 - tagH, MP.host ? 2 : 1, k); }
+    }
     // 조사할 수 있는 물건 위 느낌표
     EXAMINES.forEach((ex, i) => {
       if (ex.map !== S.mapId || !ex.mark || !(MARKED || ex.mark(S.st))) return;
@@ -831,7 +1074,7 @@
 
   function drawHero(sx, sy, k) {
     const h = S.hero;
-    const sheet = IMG['char:' + LOOKS[S.look].char];
+    const sheet = meSheet();
     const fr = h.moving ? PATTERN[Math.floor(h.anim) % 4] : 1;
     const fw = sheet.width / 3, fh = sheet.height / 4;   // 시트 해상도와 상관없이 칸 크기 계산
     shadow(sx, sy, 22 * k, 8 * k);
@@ -874,14 +1117,14 @@
       const im = IMG['prop:logs'], w = 70 * k, h = w * im.height / im.width;
       shadow(x, y, 28 * k, 7 * k); ctx.imageSmoothingEnabled = true;
       ctx.drawImage(im, x - w / 2, y - h * 0.95, w, h); ctx.imageSmoothingEnabled = false;
-      placeMark('npc:' + n.id, x, y - h - 6 * k, k); return;
+      if (showMark(n)) placeMark('npc:' + n.id, x, y - h - 6 * k, k); return;
     }
     if (n.log) {
       shadow(x, y, 26 * k, 7 * k);
       R(x - 26 * k, y - 16 * k, 52 * k, 16 * k, 7 * k, '#9a6a42');
       C(x + 22 * k, y - 8 * k, 7 * k, '#d8b07a');
       ctx.fillStyle = OL; ctx.fillRect(x - 12 * k, y - 11 * k, 14 * k, 1.5 * k);
-      placeMark('npc:' + n.id, x, y - 40 * k, k);
+      if (showMark(n)) placeMark('npc:' + n.id, x, y - 40 * k, k);
       return;
     }
     if (n.dog) {
@@ -1167,31 +1410,37 @@
   // ================= 미니 게임: 꾹 누르기 · 타이밍 · 연타 =================
   //  실패는 없음 — 잘하면 결과(대사)가 더 좋아질 뿐
   const MINI_INFO = {
-    courage: { title: '용기를 내요!', desk: `${'<span class="key">Space</span>'} 를 꾹 누르고 버텨요 · 강아지가 짖어도 떼지 말아요`, touch: '<b>말걸기</b> 버튼을 꾹 누르고 버텨요' },
-    greet: { title: '먼저 인사해요!', desk: `줄어드는 동그라미가 가운데 원에 닿을 때 ${'<span class="key">Space</span>'}`, touch: '동그라미가 가운데 원에 닿을 때 화면을 눌러요' },
-    blow: { title: '앗 뜨거! 호호~', desk: `${'<span class="key">Space</span>'} 를 여러 번 눌러 호호 불어요`, touch: '화면을 여러 번 눌러 호호 불어요' },
-    lift: { title: '영차!', desk: `${'<span class="key">Space</span>'} 를 꾹 눌러 들어 올려요`, touch: '화면을 꾹 눌러 들어 올려요' },
+    courage: { mp: '<b>1P·2P 둘 다</b> 꾹 누르고 버텨요 · 한 명이라도 떼면 물러나요', title: '용기를 내요!', desk: `${'<span class="key">Space</span>'} 를 꾹 누르고 버텨요 · 강아지가 짖어도 떼지 말아요`, touch: '<b>말걸기</b> 버튼을 꾹 누르고 버텨요' },
+    greet: { mp: '동그라미가 가운데 원에 닿을 때 <b>둘 다</b> 눌러요 · 둘이 맞을수록 큰 목소리!', title: '먼저 인사해요!', desk: `줄어드는 동그라미가 가운데 원에 닿을 때 ${'<span class="key">Space</span>'}`, touch: '동그라미가 가운데 원에 닿을 때 화면을 눌러요' },
+    blow: { mp: '<b>둘이 같이</b> 여러 번 눌러 호호 불어요', title: '앗 뜨거! 호호~', desk: `${'<span class="key">Space</span>'} 를 여러 번 눌러 호호 불어요`, touch: '화면을 여러 번 눌러 호호 불어요' },
+    lift: { mp: '<b style="color:#5f8a3a">1P</b>와 <b style="color:#3f6fb0">2P</b>가 <b>번갈아</b> 눌러요 (아무 키나·화면 아무 데나)', title: '영차! 영차!', desk: `${'<span class="key">A</span>'} ${'<span class="key">D</span>'} 를 번갈아 빠르게 눌러 들어 올려요 (← → 도 돼요)`, touch: '화면 <b>왼쪽 · 오른쪽</b>을 번갈아 빠르게 눌러요' },
   };
   const mcv = $('mini-cv'), mctx = mcv.getContext('2d');
   let MINION = true;
   try { MINION = localStorage.getItem('whoami-mini') !== '0'; } catch (e) {}
+  // 인사 동그라미: 목표(30)에 닿은 뒤에도 조금 더 줄어들다 다시 커짐 — 닿는 순간 바로 사라져서 늦게 누르면 늘 실패하던 문제 해결
+  const RING_R = u => 160 - 175 * u;   // u 0→1: 160 → -15 (30에 닿는 때는 u≈0.74)
   function startMini(type, opt) {
-    if (!MINION) return Promise.resolve(type === 'blow' ? 'great' : type === 'lift' ? true : 'good');   // 끈 경우: 원래 이야기대로
+    if (!MINION) return Promise.resolve(type === 'blow' ? 'great' : 'good');   // 끈 경우: 원래 이야기대로
     return new Promise(res => {
       const I = MINI_INFO[type], touch = document.body.classList.contains('touch');
       $('mini-title').textContent = opt.title || I.title;
-      $('mini-hint').innerHTML = touch ? I.touch : I.desk;
-      $('mini').hidden = false;
+      $('mini-hint').innerHTML = MP.on ? I.mp : touch ? I.touch : I.desk;
+      $('mini').hidden = false; MP.rin = { tap: 0, hold: false, L: 0, R: 0 };
       for (const k in pressed) pressed[k] = false;
       const done = r => {   // 결과를 기록해 두었다가 엔딩의 '오늘의 나'에서 별로 보여 줌
         const rec = S.st.rec || (S.st.rec = {});
-        if (type === 'greet') (rec.greet = rec.greet || []).push(r); else if (type !== 'lift') rec[type] = r;
+        if (type === 'greet' || type === 'lift') (rec[type] = rec[type] || []).push(r); else rec[type] = r;
         res(r);
       };
-      S.mini = { type, opt, res: done, t: 0, g: 0, started: false, flinch: 0, held: false, nextBark: 1.3, bark: 0, ring: 0, loops: 0, heat: 1, pops: [], done: null, doneT: 0, word: '' };
+      S.mini = { type, opt, res: done, t: 0, g: 0, started: false, flinch: 0, held: false, nextBark: 1.3, bark: 0, ring: 0, loops: 0, heat: 1, pops: [], done: null, doneT: 0, word: '', next: null, slips: 0, lean: 0, hit: 0, mp: MP.on, ja: null, jb: null };
     });
   }
-  $('mini').addEventListener('pointerdown', e => { e.preventDefault(); if (!keys.ok) pressed.ok = true; keys.ok = true; });
+  $('mini').addEventListener('pointerdown', e => {
+    e.preventDefault();
+    if (S.mini && S.mini.type === 'lift') { const r = $('mini').getBoundingClientRect(); pressed[e.clientX < r.left + r.width / 2 ? 'left' : 'right'] = true; return; }
+    if (!keys.ok) pressed.ok = true; keys.ok = true;
+  });
   addEventListener('pointerup', () => { if (S.mini) keys.ok = false; });
   function finishMini(result, word) {
     const M = S.mini; if (M.done !== null) return;
@@ -1201,8 +1450,11 @@
   function stepMini(dt) {
     const M = S.mini; M.t += dt;
     const tap = take('ok');
-    if (!M.armed && tap) M.armed = true;              // 대사 넘기던 손가락이 아니라, 새로 누른 것부터
-    const hold = M.armed && !!keys.ok;
+    if (!M.armed && tap) { M.armed = true; M.armTap = true; }   // 꾹 누르기: 대사 넘기던 손가락이 아니라, 새로 누른 것부터
+    let hold = M.armed && !!keys.ok;
+    // 친구와 하기: 2P가 누른 것 (방장 쪽에서 합침)
+    const R2 = MP.rin, rt = M.mp ? R2.tap + R2.L + R2.R : 0; if (M.mp) { R2.tap = R2.L = R2.R = 0; }
+    if (M.mp && M.type === 'courage') { M.h1 = hold; M.h2 = R2.hold; hold = hold && R2.hold; }
     if (M.done !== null) {   // 결과 잠깐 보여 주고 닫기
       M.doneT += dt; drawMini();
       if (M.doneT > 1.0) { $('mini').hidden = true; S.mini = null; keys.ok = false; pressed.ok = false; M.res(M.done); }
@@ -1219,24 +1471,42 @@
       if (M.g >= 1) finishMini(M.flinch === 0 ? 'great' : M.flinch <= 2 ? 'good' : 'soft', M.flinch === 0 ? '한 번도 물러서지 않았어요!' : '후들후들… 그래도 해냈어요!');
       else if (M.t > 16) { M.g = 1; finishMini('soft', '조금 무서웠지만… 한 걸음!'); }
     } else if (M.type === 'greet') {
-      const P = 1.15; M.ring += dt / P;
+      const P = 1.5; M.ring += dt / P;
       if (M.ring >= 1) { M.ring -= 1; M.loops++; }
-      if (tap) {
-        const r = 150 - 120 * M.ring, err = Math.abs(r - 30);
-        if (err < 9) finishMini('great', '완벽해요! 큰 목소리로!');
-        else if (err < 24) finishMini('good', '좋아요!');
+      const judge = () => { const e = Math.abs(RING_R(M.ring) - 30); return e < 12 ? 3 : e < 28 ? 2 : 1; };
+      if (M.mp) {   // 둘이 각자 한 번씩: 두 사람 점수의 평균
+        if (tap && M.ja === null) { M.ja = judge(); playSfx('click', 0.25); }
+        if (rt && M.jb === null) { M.jb = judge(); playSfx('click', 0.25); }
+        if (M.loops >= 4) { if (M.ja === null) M.ja = 1; if (M.jb === null) M.jb = 1; }
+        if (M.ja !== null && M.jb !== null) { const a = (M.ja + M.jb) / 2;
+          if (a >= 2.75) finishMini('great', '둘이 같이 큰 목소리로!'); else if (a >= 1.75) finishMini('good', '좋아요! 둘이 함께!'); else finishMini('soft', '둘 다 조금 작은 목소리로…'); }
+      } else
+      if (tap) {   // 누르는 첫 번에 바로 판정 (예전엔 첫 번째 누름이 '준비'로만 쓰여서 늘 작은 목소리가 됐음)
+        const r = RING_R(M.ring), err = Math.abs(r - 30);
+        if (err < 12) finishMini('great', '완벽해요! 큰 목소리로!');
+        else if (err < 28) finishMini('good', '좋아요!');
         else finishMini('soft', '조금 작은 목소리로…');
       } else if (M.loops >= 4) finishMini('soft', '조금 작은 목소리로…');
     } else if (M.type === 'blow') {
-      if (tap) { M.heat -= 0.085; M.pops.push({ t: 0, x: 0.35 + Math.random() * 0.3 }); playSfx('click', 0.25); }
+      for (let n = (tap ? 1 : 0) + rt; n > 0; n--) { M.heat -= M.mp ? 0.06 : 0.085; M.pops.push({ t: 0, x: 0.3 + Math.random() * 0.4 }); playSfx('click', 0.25); }
       M.heat = Math.min(1, M.heat + 0.07 * dt);
       M.pops.forEach(p => p.t += dt); M.pops = M.pops.filter(p => p.t < 0.6);
       if (M.heat <= 0) finishMini(M.t < 3.2 ? 'great' : M.t < 5.5 ? 'good' : 'soft', M.t < 3.2 ? '후후~ 금방 식었어요!' : '이제 먹을 수 있어요!');
       else if (M.t > 9) { M.heat = 0; finishMini('soft', '조금 뜨겁지만… 앗뜨!'); }
     } else if (M.type === 'lift') {
-      if (hold) { if (!M.started) playSfx('logs', 0.2); M.started = true; M.g += dt / 1.1; } else M.g = Math.max(0, M.g - 1.4 * dt);
-      if (M.g >= 1) finishMini(true, '영차, 들었다!');
-      else if (M.t > 10) { M.g = 1; finishMini(true, '끙차… 겨우 들었다!'); }
+      // A·D(←·→)를 번갈아 누르기: 맞게 번갈면 올라가고, 같은 쪽을 또 누르면 휘청
+      let L = take('left'), Rr = take('right'); const okTap = tap;
+      if (M.mp) { L = L || Rr || okTap; Rr = rt > 0; }   // 친구와: 1P 아무 키 = 왼쪽, 2P 아무 키 = 오른쪽
+      for (const side of [L && 'L', Rr && 'R'].filter(Boolean)) {
+        if (!M.started) { M.started = true; M.t0 = M.t; playSfx('logs', 0.2); }
+        if (M.next && side !== M.next) { M.slips++; M.g = Math.max(0, M.g - 0.04); M.hit = -0.3; }
+        else { M.g += 0.08; M.hit = 0.25; M.lean = side === 'L' ? -1 : 1; M.next = side === 'L' ? 'R' : 'L'; playSfx('click', 0.18); }
+      }
+      if (M.started) M.g = Math.max(0, M.g - 0.1 * dt);
+      M.hit = M.hit > 0 ? Math.max(0, M.hit - dt) : Math.min(0, M.hit + dt);
+      const tt = M.started ? M.t - M.t0 : 0;
+      if (M.g >= 1) finishMini(tt < 3.2 && M.slips <= 1 ? 'great' : tt < 5.5 ? 'good' : 'soft', tt < 3.2 && M.slips <= 1 ? '영차! 번쩍 들었다!' : tt < 5.5 ? '영차, 들었다!' : '끙차… 겨우 들었다!');
+      else if (M.t > 14) { M.g = 1; finishMini('soft', '끙차… 겨우 들었다!'); }
     }
     drawMini();
   }
@@ -1290,7 +1560,7 @@
       const fy = 78;                                                                      // 얼굴 근처 목표 원
       c.strokeStyle = '#6aa85a'; c.lineWidth = 5; c.setLineDash([]); c.beginPath(); c.arc(cx, fy, 34, 0, 7); c.stroke();
       if (M.done === null) {
-        const r = 150 - 120 * M.ring, near = Math.abs(r - 30) < 9;
+        const r = RING_R(M.ring), near = Math.abs(r - 30) < 12;
         c.strokeStyle = near ? 'rgba(106,168,90,.95)' : 'rgba(192,112,42,.85)'; c.lineWidth = near ? 6 : 4;
         c.beginPath(); c.arc(cx, fy, Math.max(8, r + 4), 0, 7); c.stroke();
       }
@@ -1321,12 +1591,30 @@
       const lvl = bot - (bot - top - 10) * Math.max(0, M.heat); c.beginPath(); c.roundRect(tx - 6, lvl, 12, bot - lvl + 8, 6); c.fill();
       c.font = '600 13px "Gowun Dodum"'; c.fillStyle = '#7a5a40'; c.fillText(M.heat > 0.5 ? '앗 뜨거' : M.heat > 0.2 ? '따끈' : '딱 좋아', tx, top - 14);
     } else if (M.type === 'lift') {
-      const g = Math.min(1, M.g), wob = M.started && g < 1 ? Math.sin(t * 30) * 2 * (1 - g) : 0;
-      frame(heroImg, M.started ? Math.floor(t * 8) % 3 : 1, 0, W / 2, 238, 160);
+      const g = Math.min(1, M.g), slip = M.hit < 0 ? Math.sin(t * 50) * 6 * -M.hit / 0.3 : 0, wob = M.started && g < 1 ? Math.sin(t * 30) * 2 * (1 - g) : 0;
+      frame(heroImg, M.lean < 0 ? 0 : M.lean > 0 ? 2 : 1, 0, W / 2 + slip, 238, 160);
       const logs = IMG['prop:logs'];
-      if (logs) { const w = 170, h = w * logs.height / logs.width; c.drawImage(logs, W / 2 - w / 2 + wob, 222 - h / 2 - 45 * g, w, h); }
-      if (M.started && g < 1) label('끄응…', W / 2 + 110, 80, 22);
+      if (logs) { const w = 170, h = w * logs.height / logs.width;
+        c.save(); c.translate(W / 2 + wob + slip, 222 - 45 * g); c.rotate(M.lean * 0.05 * (g < 1 ? 1 : 0) + (M.hit < 0 ? 0.08 * Math.sin(t * 40) : 0));
+        c.drawImage(logs, -w / 2, -h / 2, w, h); c.restore(); }
+      // 번갈아 누를 키 (다음 차례를 크게)
+      const touch = document.body.classList.contains('touch');
+      [['L', 90, M.mp ? '1P' : touch ? '◀' : 'A'], ['R', W - 90, M.mp ? '2P' : touch ? '▶' : 'D']].forEach(([sd, x, txt]) => {
+        const on = M.done === null && (M.next ? M.next === sd : true), pulse = on ? 1 + Math.sin(t * 10) * 0.06 : 1;
+        c.save(); c.translate(x, 110); c.scale(pulse, pulse);
+        c.fillStyle = on ? '#fffaf0' : 'rgba(255,250,240,.45)'; c.strokeStyle = on ? '#6b4630' : 'rgba(107,70,48,.35)'; c.lineWidth = 3;
+        c.beginPath(); c.roundRect(-30, -30, 60, 60, 12); c.fill(); c.stroke();
+        c.font = '700 30px "Gowun Dodum", sans-serif'; c.fillStyle = on ? '#3a2a20' : 'rgba(58,42,32,.35)'; c.fillText(txt, 0, 2); c.restore();
+      });
+      if (M.hit < 0) label('어이쿠!', W / 2 + 120, 70, 22, '#c0503a');
+      else if (M.started && g < 1) label(M.lean < 0 ? '영차!' : '영차!', W / 2 + M.lean * 110, 80, 22);
       gauge(170, 236, 260, g, '#8fbf6a');
+    }
+    if (M.mp && M.done === null) {   // 친구와 하기: 1P·2P 표시
+      const chip = (x, n, on, txt) => { c.save(); c.globalAlpha = on ? 1 : 0.4; c.fillStyle = P_COL[n]; c.beginPath(); c.roundRect(x - 34, 12, 68, 24, 12); c.fill();
+        c.fillStyle = '#fffaf0'; c.font = '700 14px "Gowun Dodum", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(txt, x, 25); c.restore(); };
+      if (M.type === 'courage') { chip(W / 2 - 44, 1, !!M.h1, M.h1 ? '1P 꾹!' : '1P'); chip(W / 2 + 44, 2, !!M.h2, M.h2 ? '2P 꾹!' : '2P'); }
+      if (M.type === 'greet') { const st = j => j === null ? '…' : '★'.repeat(j); chip(W / 2 - 44, 1, M.ja !== null, '1P ' + st(M.ja)); chip(W / 2 + 44, 2, M.jb !== null, '2P ' + st(M.jb)); }
     }
     if (M.done !== null) {
       const u = Math.min(1, M.doneT / 0.25);
@@ -1940,6 +2228,7 @@
   // ---------------- save ----------------
   const SAVE_KEY = 'whoami-save-v1';
   function save() {
+    if (MP.on) return;   // 친구와 하기는 저장하지 않음 (혼자 하던 이야기를 덮지 않게)
     try { localStorage.setItem(SAVE_KEY, JSON.stringify({ st: S.st, look: S.look, map: S.mapId, x: S.hero.x, y: S.hero.y, goal: S.goalText })); } catch (e) {}
   }
   function loadSave() { try { return JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) { return null; } }
@@ -2042,13 +2331,15 @@
     el.hidden = false; $('tmenu').hidden = true; tMark(); playSfx('click', 0.35);
   }
   function tPanelAct(a) {
+    if (a && a.startsWith('mp:')) return mpAct(a);
+    if (a === 'back' && T.panel && T.panel !== 'new') NET.leave();
     if (a === 'go') { try { localStorage.removeItem(SAVE_KEY); } catch (e) {} begin(false); return; }
     const was = T.panel; T.panel = null; $('tpanel').hidden = true; $('tmenu').hidden = false;
     T.sel = Math.max(0, tBtns().findIndex(b => b.dataset.t === was)); tMark(); playSfx('click', 0.3);
   }
   function tChoose(t) {
     if (t === 'continue') begin(true);
-    else if (t === 'new') { if (!$('btn-continue').disabled) tPanel('new'); else begin(false); }
+    else if (t === 'new') mpMode();
     else if (t === 'full') toggleFull();
     else tPanel(t);
   }
@@ -2060,7 +2351,7 @@
   $('tpanel').addEventListener('click', e => e.stopPropagation());
   addEventListener('keydown', e => {
     if (S.started || T.state === 'loading') return;
-    if (e.target && e.target.type === 'range') return;
+    if (e.target && (e.target.type === 'range' || e.target.tagName === 'INPUT')) return;
     const c = e.code;
     tMusic();
     const bs = tBtns();
@@ -2094,7 +2385,7 @@
       showHud(); showBanner(S.map.name); tutResume();
       return;
     }
-    try { localStorage.removeItem(SAVE_KEY); } catch (e) {}
+    if (!MP.on) try { localStorage.removeItem(SAVE_KEY); } catch (e) {}
     S.look = START.look;
     playBgm(MAPS[START.map].bgm);
     if (AC) AC.resume();
