@@ -245,6 +245,22 @@
   .abtns .small { width: 54px; height: 54px; font-size: 13px; }
 
 
+
+  /* ---------- 친구와 하기 ---------- */
+  #tpanel .col { display: grid; gap: 10px; margin-top: 14px; }
+  #tpanel .pbtn:disabled { opacity: .45; cursor: default; }
+  .mp-code { font: 700 clamp(44px, 11cqh, 68px)/1 "Gowun Dodum", sans-serif; letter-spacing: .22em; text-align: center; color: var(--wood); margin: 4px 0 6px; padding-left: .22em; }
+  .mp-in { display: block; width: 100%; box-sizing: border-box; font: 700 clamp(34px, 8cqh, 48px)/1.2 "Gowun Dodum", sans-serif; letter-spacing: .3em; text-align: center; padding: 8px 0 8px .3em;
+    border: 3px solid #6b4630; border-radius: 12px; background: #fffaf0; color: #3a2a20; outline: none; }
+  .mp-in:focus { box-shadow: 0 0 0 4px rgba(240,160,53,.4); }
+  .mp-status { min-height: 1.4em; margin: 10px 0 0; text-align: center; font-size: 16px; color: #5f8a3a; font-weight: 700; word-break: keep-all; }
+  .mp-status.err { color: #c0503a; }
+  #mp-chip { position: fixed; left: 50%; top: 10px; transform: translateX(-50%); z-index: 4; padding: 4px 12px 4px 4px; border-radius: 20px; background: rgba(255,250,240,.92);
+    border: 2px solid #6b4630; font: 700 14px var(--hand, sans-serif); color: #3a2a20; display: flex; gap: 8px; align-items: center; pointer-events: none; }
+  #mp-chip b { color: #fffaf0; border-radius: 12px; padding: 2px 8px; }
+  #mp-wait { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 8; padding: 18px 26px; border-radius: 14px; background: #fbf3e2; border: 3px solid #6b4630;
+    font: 700 20px var(--hand, sans-serif); color: #3a2a20; text-align: center; word-break: keep-all; max-width: 80cqw; }
+
   /* ---------- 직접 그리기 (종이봉투 얼굴) ---------- */
   #draw { position: fixed; inset: 0; z-index: 7; display: flex; align-items: center; justify-content: center; gap: 3cqw; overflow: hidden; animation: fadein .5s both; }
   #draw::before { content: ""; position: absolute; inset: -40px; background: url(assets/cards/draw_face.webp) center/cover; filter: blur(14px) brightness(.62); }
@@ -460,6 +476,8 @@
     <span class="hint"><span class="k-desk"><span class="key">Space</span> 또는 </span>눌러서 계속</span>
   </div>
 </div>
+<div id="mp-chip" hidden></div>
+<div id="mp-wait" hidden></div>
 <div id="draw" hidden>
   <canvas id="draw-cv" width="900" height="900"></canvas>
   <div class="tools paper">
@@ -540,9 +558,10 @@
 <template id="t-album"><h2>그림첩</h2><p class="q"></p></template>
 <template id="t-new"><h2>새 게임</h2><p class="q">저장된 이야기가 있어요.<br>새로 시작하면 지금까지의 진행이 지워져요.</p></template>
 </div>
-<script src="js/data.js?v=1204b"></script>
-<script src="js/fxbake.js?v=1204b"></script>
-<script src="js/fx.js?v=1204b"></script>
-<script src="js/engine.js?v=1204b"></script>
+<script src="js/data.js?v=1205a"></script>
+<script src="js/fxbake.js?v=1205a"></script>
+<script src="js/fx.js?v=1205a"></script>
+<script src="js/net.js?v=1205a"></script>
+<script src="js/engine.js?v=1205a"></script>
 </body>
 </html>
