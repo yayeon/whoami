@@ -109,7 +109,7 @@
   @keyframes bob { 50% { transform: translateY(4px); } }
 
   /* 미니 게임 (용기 내기·인사·호호·들기) */
-  #mini { position: fixed; left: 50%; bottom: max(18px, 4cqh); transform: translateX(-50%); z-index: 4; width: min(92cqw, 600px); padding: 12px 16px 10px;
+  #mini { position: fixed; left: 50%; bottom: max(18px, 4cqh); transform: translateX(-50%); z-index: 9; width: min(92cqw, 600px); padding: 12px 16px 10px;
     text-align: center; animation: tipin .35s cubic-bezier(.2,1.4,.5,1) both; cursor: pointer; touch-action: none; }
   #mini .mt { font: 700 26px/1.1 var(--hand); color: var(--wood); }
   #mini canvas { position: static; inset: auto; display: block; width: 100%; height: auto; aspect-ratio: 600 / 260; margin: 6px 0 4px; border-radius: 8px; image-rendering: auto; }
@@ -276,7 +276,7 @@
     font: 700 20px var(--hand, sans-serif); color: #3a2a20; text-align: center; word-break: keep-all; max-width: 80cqw; }
 
   /* ---------- 직접 그리기 (종이봉투 얼굴) ---------- */
-  #draw { position: fixed; inset: 0; z-index: 7; display: flex; align-items: center; justify-content: center; gap: 3cqw; overflow: hidden; animation: fadein .5s both; }
+  #draw { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center; gap: 3cqw; overflow: hidden; animation: fadein .5s both; }
   #draw::before { content: ""; position: absolute; inset: -40px; background: url(assets/cards/draw_face.webp) center/cover; filter: blur(14px) brightness(.62); }
   #draw > * { position: relative; }
   #draw-cv { height: min(88cqh, 60cqw); aspect-ratio: 1; width: auto; touch-action: none; cursor: crosshair; border-radius: 16px;
@@ -399,6 +399,21 @@
     .rb { width: 40px; height: 40px; font-size: 18px; }
     #tip { font-size: 15.5px; }
   }
+  /* 폰 가로 화면: 미니 게임·그리기·도움말·장소 이름이 버튼과 겹치지 않게 */
+  @media (max-height: 480px) {
+    #mini { width: min(66cqw, 600px); bottom: 6px; padding: 6px 10px 6px; }
+    #mini-title { font-size: 20px !important; margin-bottom: 4px !important; } #mini-hint { font-size: 13px !important; margin-top: 4px !important; }
+    #banner { top: 24cqh; transform: translateX(-50%) scale(.75); }
+    .touch #tip { top: auto; bottom: 8px; max-width: 38cqw; font-size: 13px; padding: 6px 10px; gap: 8px; }
+    .touch #tip .ic { width: 28px; height: 28px; font-size: 16px; }
+    #draw { gap: 2cqw; padding: 0 2cqw; }
+    #draw-cv { height: 90cqh; }
+    #draw .tools { width: 40cqw; padding: 8px 10px; gap: 6px; }
+    #draw .dt { font-size: 17px; } #draw .ds { display: none; }
+    #draw .cols { gap: 5px; } #draw .cols button { width: 30px; }
+    #draw .row button { font-size: 13px; padding: .35em .5em; white-space: nowrap; }
+    #draw .done { font-size: 15px; padding: .45em .8em; }
+  }
 </style>
 </head>
 <body>
@@ -464,8 +479,9 @@
         <tr class="k-desk"><td><span class="key">↑</span> (문 앞에서)</td><td>들어가기</td></tr>
         <tr class="k-desk"><td><span class="key">N</span></td><td>수첩 보기</td></tr>
         <tr class="k-desk"><td><span class="key">Tab</span> <span class="key">P</span></td><td>잠시 멈춤</td></tr>
-        <tr class="k-touch"><td>왼쪽 아래 화살표</td><td>걷기</td></tr>
-        <tr class="k-touch"><td>달리기 버튼 + 화살표</td><td>달리기</td></tr>
+        <tr class="k-touch"><td>왼쪽 아래를 누른 채 밀기 (조이스틱)</td><td>걷기</td></tr>
+        <tr class="k-touch"><td>달리기 버튼 + 조이스틱</td><td>달리기</td></tr>
+        <tr class="k-touch"><td>문 앞에서 조이스틱을 위로</td><td>들어가기</td></tr>
         <tr class="k-touch"><td>말걸기 버튼 · 화면 누르기</td><td>말 걸기 · 대화 넘기기</td></tr>
         <tr><td><span class="bang">!</span></td><td>이야기가 이어지는 사람·물건</td></tr>
       </table>
@@ -572,10 +588,10 @@
 <template id="t-album"><h2>그림첩</h2><p class="q"></p></template>
 <template id="t-new"><h2>새 게임</h2><p class="q">저장된 이야기가 있어요.<br>새로 시작하면 지금까지의 진행이 지워져요.</p></template>
 </div>
-<script src="js/data.js?v=1205b"></script>
-<script src="js/fxbake.js?v=1205b"></script>
-<script src="js/fx.js?v=1205b"></script>
-<script src="js/net.js?v=1205b"></script>
-<script src="js/engine.js?v=1205b"></script>
+<script src="js/data.js?v=1206a"></script>
+<script src="js/fxbake.js?v=1206a"></script>
+<script src="js/fx.js?v=1206a"></script>
+<script src="js/net.js?v=1206a"></script>
+<script src="js/engine.js?v=1206a"></script>
 </body>
 </html>
