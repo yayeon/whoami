@@ -529,7 +529,7 @@
     ending: () => showEnding(),
   };
   S.anims = [];
-  if (DEBUG) window.G = G;   // 테스트용
+  if (DEBUG) { window.G = G; window.DBG = { enterMap: (...a) => enterMap(...a), visibleNpcs: () => visibleNpcs(), run: f => run(f), npcPos: n => npcPos ? npcPos(n) : null }; }   // 테스트용
 
   // ---------------- dialog ----------------
   function renderDialog() {
@@ -692,6 +692,7 @@
   }
   async function showEnding() {
     await showRecord();
+    ['hud', 'topr', 'mp-chip', 'tip', 'pad'].forEach(id => { const e = $(id); if (e) e.hidden = true; });   // 엔딩 위에 버튼들이 남지 않게
     const face = S.st.face;
     $('ending').classList.toggle('has-face', !!face);
     if (face) $('end-face').src = face;
@@ -1321,7 +1322,7 @@
   // ---------------- 도움말 (튜토리얼) ----------------
   const K = t => `<span class="key">${t}</span>`, BANG = '<span class="bang">!</span>';
   const TUT = [
-    { ic: '👣', desk: `${K('←')}${K('→')}${K('↑')}${K('↓')} 또는 ${K('WASD')} 로 걸어 보세요`, touch: '왼쪽 아래 <b>화살표</b>를 눌러 걸어 보세요' },
+    { ic: '👣', desk: `${K('←')}${K('→')}${K('↑')}${K('↓')} 또는 ${K('WASD')} 로 걸어 보세요`, touch: '화면 왼쪽 아래를 누른 채 손가락을 <b>밀어서</b> 걸어 보세요' },
     { ic: '💨', desk: `${K('Shift')} 를 누른 채 걸으면 <b>달릴</b> 수 있어요`, touch: '<b>달리기</b> 버튼을 누른 채 걸어 보세요' },
     { ic: '💬', desk: `${BANG} 가 뜬 사람 가까이에서 ${K('Space')} 로 말을 걸어요`, touch: `${BANG} 가 뜬 사람 가까이에서 <b>말걸기</b> 버튼을 눌러요` },
     { ic: '☰', desk: `${K('Tab')} 을 누르면 잠시 멈추고, 조작법·소리를 바꿀 수 있어요`, touch: '오른쪽 위 <b>☰</b> 버튼으로 잠시 멈출 수 있어요', auto: 7 },
