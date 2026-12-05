@@ -353,6 +353,8 @@
     } else S.dialog = null;
     const ov = u.ov, cur = S.overlay;
     if (cur && cur.remote && (!ov || JSON.stringify(cur.info) !== JSON.stringify(ov))) { cur.el.hidden = true; S.overlay = null; }
+    // 2P가 혼자 수첩을 보고 있을 때 이야기 속 새 줄이 적히면 → 함께 보는 화면으로 바꿈
+    if (cur && !cur.remote && ov && ov.kind === 'note') { cur.el.hidden = true; S.overlay = null; }
     if (ov && !S.overlay) {
       if (ov.kind === 'card') {
         $('card-img').src = ov.src || IMG['card:' + ov.img].src; $('card-text').textContent = ov.text;
@@ -360,6 +362,8 @@
         $('card').hidden = false; playSfx('page', 0.45);
         S.overlay = { el: $('card'), res() {}, remote: true, info: ov };
       } else if (ov.kind === 'note') {
+        if (ov.notes) S.st.notes = ov.notes.slice();   // 방금 적은 줄까지 바로 보이게
+        $('btn-note').hidden = false;
         openNotebook(ov.fresh); Object.assign(S.overlay, { remote: true, info: ov });
       }
     }
@@ -578,7 +582,7 @@
     $('notebook').hidden = false;
     $('btn-note').classList.remove('pulse'); tutEvent('note');
     renderDialog();
-    return new Promise(res => { S.overlay = { el: $('notebook'), res, info: fresh != null ? { kind: 'note', fresh, n: S.st.notes.length } : null }; document.body.classList.add('talking'); });   // 이야기 속에서 새로 적을 때만 친구 화면에도 펼침
+    return new Promise(res => { S.overlay = { el: $('notebook'), res, info: fresh != null ? { kind: 'note', fresh, notes: S.st.notes.slice() } : null }; document.body.classList.add('talking'); });   // 이야기 속에서 새로 적을 때만 친구 화면에도 펼침
   }
   $('btn-note').onclick = () => { if (!S.busy && !S.dialog && !S.overlay) openNote(); };
   // 수첩은 각자 펼쳐 봄 (2P도 같은 수첩 내용을 자기 화면에서 열어 볼 수 있음)
