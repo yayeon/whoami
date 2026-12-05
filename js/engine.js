@@ -578,9 +578,11 @@
     $('notebook').hidden = false;
     $('btn-note').classList.remove('pulse'); tutEvent('note');
     renderDialog();
-    return new Promise(res => { S.overlay = { el: $('notebook'), res, info: { kind: 'note', fresh: fresh === undefined ? null : fresh, n: S.st.notes.length } }; document.body.classList.add('talking'); });
+    return new Promise(res => { S.overlay = { el: $('notebook'), res, info: fresh != null ? { kind: 'note', fresh, n: S.st.notes.length } : null }; document.body.classList.add('talking'); });   // 이야기 속에서 새로 적을 때만 친구 화면에도 펼침
   }
-  $('btn-note').onclick = () => { if (!S.busy && !S.dialog && !S.overlay) run(() => openNotebook(null)); };
+  $('btn-note').onclick = () => { if (!S.busy && !S.dialog && !S.overlay) openNote(); };
+  // 수첩은 각자 펼쳐 봄 (2P도 같은 수첩 내용을 자기 화면에서 열어 볼 수 있음)
+  function openNote() { if (MP.guest) { if (!S.mini && !S.drawing) openNotebook(null); } else run(() => openNotebook(null)); }
 
 
   // ---------------- 직접 그리기: 종이봉투 얼굴 ----------------
@@ -793,7 +795,7 @@
       toast(LOOKS[S.look].label);
     }
     if (S.busy) { S.hero.moving = false; take('ok'); tutUpdate(dt); return; }
-    if (take('note') && !$('btn-note').hidden) { run(() => openNotebook(null)); return; }
+    if (take('note') && !$('btn-note').hidden) { openNote(); return; }
 
     if (!S.map) return;   // 2P: 방장이 첫 장면에 들어갈 때까지 기다림
     const h = S.hero, m = S.map;
