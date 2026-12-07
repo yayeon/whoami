@@ -291,7 +291,7 @@
     }
     x.putImageData(d, 0, 0); return c;
   }
-  const meSheet = () => { const key = LOOKS[S.look].char, im = IMG['char:' + key]; return MP.guest ? (TINT[key] || (TINT[key] = tintSheet(im))) : im; };
+  const meSheet = () => { const key = LOOKS[S.look].char, im = IMG['char:' + key]; return MP.guest || MP.side === 2 ? (TINT[key] || (TINT[key] = tintSheet(im))) : im; };
   const otherSheet = () => { const key = LOOKS[S.look].char, im = IMG['char:' + key]; return MP.host ? (TINT[key] || (TINT[key] = tintSheet(im))) : im; };
   function drawOther(sx, sy, k) {
     const o = MP.other, sheet = otherSheet(); if (!sheet) return;
@@ -357,8 +357,9 @@
     if (cur && !cur.remote && ov && ov.kind === 'note') { cur.el.hidden = true; S.overlay = null; }
     if (ov && !S.overlay) {
       if (ov.kind === 'card') {
-        $('card-img').src = ov.src || IMG['card:' + ov.img].src; $('card-text').textContent = ov.text;
-        $('card-img').classList.toggle('clear', !!ov.src || CARD_PNG.includes(ov.img));
+        const csrc = ov.src === 'mine' ? (MP.faces && MP.faces[2]) : ov.src;
+        $('card-img').src = csrc || IMG['card:' + ov.img].src; $('card-text').textContent = ov.text;
+        $('card-img').classList.toggle('clear', !!csrc || CARD_PNG.includes(ov.img));
         $('card').hidden = false; playSfx('page', 0.45);
         S.overlay = { el: $('card'), res() {}, remote: true, info: ov };
       } else if (ov.kind === 'note') {
@@ -373,7 +374,6 @@
       $('mini').hidden = false; for (const k in pressed) pressed[k] = false;
       S.mini = { type: u.mini.type, opt: u.mini.opt || {}, t: 0, g: 0, done: null, doneT: 0, pops: [], remote: true };
     } else if (!u.mini && S.mini) { $('mini').hidden = true; S.mini = null; keys.ok = false; }
-    $('mp-wait').hidden = !u.draw; if (u.draw) $('mp-wait').textContent = '1P가 종이봉투에 얼굴을 그리는 중이에요…';
     if (u.end && !MP.ended) { MP.ended = true; showEnding(); }
     renderDialog();
   }
@@ -412,9 +412,11 @@
   NET.on('full', () => { mpStatus('그 방에는 이미 친구가 있어요.', true); NET.leave(); });
   NET.on('start', () => { if (NET.role === 'guest') mpGuestBegin(); });
   NET.on('close', () => {
+    if (MP.onFace) { const f = MP.onFace; MP.onFace = null; f(null); }
     if (MP.started && MP.host) { toast('2P와 연결이 끊겼어요. 혼자 계속해요'); MP.on = false; MP.other.seen = false; $('mp-chip').hidden = true; }
     else if (MP.started && MP.guest) { $('mp-wait').hidden = false; $('mp-wait').textContent = '1P와 연결이 끊겼어요. 처음 화면으로 돌아가요…'; setTimeout(() => location.reload(), 2500); }
-    else if (T.panel === 'host') { mpStatus('친구가 나갔어요. 다시 기다리는 중…'); $('mp-go') && ($('mp-go').disabled = true); NET.leave(); mpHost(); }
+    else if (VS.on) { vsShow('<h2>친구와 연결이 끊겼어요</h2><p>처음 화면으로 돌아가요…</p>'); setTimeout(() => location.reload(), 2500); }
+    else if (T.panel === 'host') { mpStatus('친구가 나갔어요. 다시 기다리는 중…'); NET.leave(); mpHost(); }
     else if (T.panel === 'join') mpStatus('연결이 끊겼어요.', true);
   });
 
@@ -440,8 +442,8 @@
   }
   async function mpHost() {
     mpPanel('host', '<h2>방 만들기</h2><p class="q">친구에게 이 코드를 알려 주세요</p><div class="mp-code" id="mp-code">····</div><p class="mp-status" id="mp-status">방을 만드는 중…</p>',
-      [['같이 시작하기', 'mp:go', 'mp-go'], ['나가기', 'mp:net']]);
-    $('mp-go').disabled = true;
+      [['이야기 같이 하기', 'mp:go', 'mp-go'], ['미니 게임 대결', 'mp:vs', 'mp-vs'], ['나가기', 'mp:net']]);
+    $('mp-go').disabled = true; $('mp-vs').disabled = true;
     try {
       const code = await NET.host();
       if (T.panel !== 'host') return;
@@ -449,7 +451,7 @@
     } catch (e) { mpStatus(e.message, true); }
   }
   NET.on('open', () => {
-    if (T.panel === 'host') { mpStatus('2P 친구가 들어왔어요!'); $('mp-go').disabled = false; T.sel = 0; tMark(); playSfx('chime', 0.5); }
+    if (T.panel === 'host') { mpStatus('2P 친구가 들어왔어요! 무엇을 할까요?'); $('mp-go').disabled = false; $('mp-vs').disabled = false; T.sel = 0; tMark(); playSfx('chime', 0.5); }
     if (T.panel === 'join') { mpStatus('연결됐어요! 1P가 시작하기를 기다리는 중…'); playSfx('chime', 0.5); }
   });
   function mpJoin() {
@@ -477,6 +479,10 @@
     if (a === 'mp:host') return mpHost();
     if (a === 'mp:join') return mpJoin();
     if (a === 'mp:joingo') return mpJoinGo();
+    if (a === 'mp:vs') {
+      if (!NET.connected) return;
+      MP.host = true; NET.send('vs', {}); if (ALLDONE) vsBegin(); else ALL.then(vsBegin); return;
+    }
     if (a === 'mp:go') {
       if (!NET.connected) return;
       Object.assign(MP, { on: true, host: true, guest: false, started: true });
@@ -498,6 +504,97 @@
     if (ALLDONE) go(); else { $('tpanel').hidden = true; $('loading').hidden = false; $('title-hint').textContent = '그림책을 펼치는 중…'; ALL.then(go); }
   }
 
+
+  // ---- 서로 얼굴 그려 주기: 1P는 2P의 봉투에, 2P는 1P의 봉투에 그림 → 마지막에 서로 받은 얼굴 ----
+  const mpWait = t => { const w = $('mp-wait'); w.textContent = t || ''; w.hidden = !t; };
+  async function mpDrawFaces() {   // 방장 쪽 (이야기 속 그리기 장면)
+    MP.faceFrom2 = null; MP.faces = null;
+    const got2 = new Promise(r => { MP.onFace = r; });
+    NET.send('drawStart', {});
+    const mine = await startDraw({ friend: true, title: '친구(2P)의 종이봉투에 얼굴을 그려 주세요', sub: '다 그리면 친구에게 선물로 가요. 삐뚤어져도 괜찮아요!', color: P_COL[2] });
+    if (!MP.faceFrom2 && MP.on) mpWait('2P 친구가 다 그릴 때까지 기다리는 중…');
+    const theirs = MP.on ? await got2 : null;
+    mpWait('');
+    MP.faces = { 1: theirs, 2: mine };
+    S.st.face = theirs || null;
+    NET.send('faces', MP.faces);
+    return theirs;
+  }
+  NET.on('face', url => { if (!MP.host) return; MP.faceFrom2 = url || ''; if (MP.onFace) { const f = MP.onFace; MP.onFace = null; f(url || null); } });
+  NET.on('drawStart', async () => {
+    if (!MP.guest) return;
+    const mine = await startDraw({ friend: true, title: '친구(1P)의 종이봉투에 얼굴을 그려 주세요', sub: '다 그리면 친구에게 선물로 가요. 삐뚤어져도 괜찮아요!', color: P_COL[1] });
+    NET.send('face', mine || '');
+    if (!MP.faces) mpWait('1P 친구가 다 그릴 때까지 기다리는 중…');
+  });
+  NET.on('faces', f => { if (!MP.guest) return; MP.faces = f; S.st.face = f[2] || null; mpWait(''); });
+
+  // ---- 미니 게임 대결: 네 판을 각자 화면에서 동시에 하고 점수 비교 ----
+  const VS_ROUNDS = [
+    { type: 'courage', name: '용기 버티기' },
+    { type: 'greet', name: '인사 타이밍', opt: { sprite: 'lady', who: '채소가게 아주머니' } },
+    { type: 'blow', name: '감자 호호 불기' },
+    { type: 'lift', name: '통나무 영차' },
+  ];
+  let MINION_FORCE = false;
+  const VS = { on: false, i: 0, res: {}, wins: { 1: 0, 2: 0 } };
+  function vsShow(html, btns) {
+    const el = $('vs'); el.hidden = false; $('vs-box').hidden = false;
+    $('vs-box').innerHTML = html;
+    if (btns) { const row = document.createElement('div'); row.className = 'row';
+      btns.forEach(([t, f]) => { const b = document.createElement('button'); b.className = 'pbtn paper'; b.textContent = t; b.onclick = f; row.append(b); }); $('vs-box').append(row); }
+  }
+  const vsStars = n => '★'.repeat(n) + '☆'.repeat(3 - n);
+  function vsBegin() {
+    Object.assign(VS, { on: true, i: 0, res: {}, wins: { 1: 0, 2: 0 } });
+    MP.side = MP.host ? 1 : 2;
+    S.look = START.look; MINION_FORCE = true;
+    $('title').hidden = true; S.started = true; S.vs = true; if (AC) AC.resume();
+    vsShow('<h2>미니 게임 대결!</h2><p>네 판 동안 누가 더 잘하나 겨뤄요.<br>각자 자기 화면에서 동시에 해요.</p>');
+    if (MP.host) setTimeout(() => vsRound(0), 2200);
+  }
+  function vsRound(i) { if (MP.host) NET.send('vsround', i); vsPlay(i); }
+  async function vsPlay(i) {
+    VS.i = i; const R = VS_ROUNDS[i];
+    for (const n of [3, 2, 1]) { vsShow(`<div class="vs-r">${i + 1} / ${VS_ROUNDS.length} 판</div><h2>${R.name}</h2><div class="vs-cd">${n}</div>`); playSfx('click', 0.4); await new Promise(r => setTimeout(r, 650)); }
+    $('vs-box').hidden = true;   // 미니 게임 동안에도 뒤에 표지 그림은 그대로
+    const r = await startMini(R.type, R.opt || {});
+    $('vs-box').hidden = false;
+    const score = MP.lastScore || 0, stars = { great: 3, good: 2, soft: 1 }[r] || 1;
+    vsShow(`<h2>${R.name}</h2><p>친구를 기다리는 중…</p>`);
+    const me = { i, stars, score };
+    if (MP.host) { VS.res[i] = VS.res[i] || {}; VS.res[i][1] = me; vsCheck(i); } else NET.send('vsres', me);
+  }
+  function vsCheck(i) {
+    const r = VS.res[i]; if (!r || !r[1] || !r[2]) return;
+    NET.send('vsshow', { i, r }); vsResult(i, r);
+  }
+  function vsResult(i, r) {
+    const a = r[1], b = r[2], w = a.score === b.score ? 0 : a.score > b.score ? 1 : 2;
+    if (w) VS.wins[w]++;
+    const me = MP.side, txt = w === 0 ? '비겼어요!' : w === me ? '이겼어요!' : '아쉬워요!';
+    vsShow(`<div class="vs-r">${i + 1} / ${VS_ROUNDS.length} 판 결과</div><h2>${txt}</h2>
+      <div class="vs-score"><div class="p1"><b>1P</b><span>${vsStars(a.stars)}</span><small>${a.score}점</small></div><div class="vs-mid">${VS.wins[1]} : ${VS.wins[2]}</div><div class="p2"><b>2P</b><span>${vsStars(b.stars)}</span><small>${b.score}점</small></div></div>`);
+    playSfx(w === me ? 'chime' : 'page', 0.5);
+    if (MP.host) setTimeout(() => (i + 1 < VS_ROUNDS.length ? vsRound(i + 1) : vsFinal()), 3200);
+  }
+  function vsFinal() {
+    if (MP.host) NET.send('vsfinal', VS.wins);
+    const w = VS.wins[1] === VS.wins[2] ? 0 : VS.wins[1] > VS.wins[2] ? 1 : 2, me = MP.side;
+    if (w === me) burst(true);
+    vsShow(`<h2>${w === 0 ? '무승부! 둘 다 최고' : (w === me ? '내가 이겼어요!' : '친구가 이겼어요!')}</h2>
+      <div class="vs-score big"><div class="p1"><b>1P</b><span>${VS.wins[1]}</span></div><div class="vs-mid">:</div><div class="p2"><b>2P</b><span>${VS.wins[2]}</span></div></div>
+      <p>${w === 0 ? '사이좋게 똑같이 이겼어요.' : (w === 1 ? '1P(초록 옷)' : '2P(파란 옷)') + '의 승리!'}</p>`,
+      MP.host ? [['한 번 더', () => { NET.send('vsagain'); vsBegin(); }], ['처음 화면으로', () => { NET.leave(); location.reload(); }]]
+              : [['처음 화면으로', () => { NET.leave(); location.reload(); }]]);
+  }
+  NET.on('vs', () => { if (NET.role === 'guest') { const go = () => vsBegin(); if (ALLDONE) go(); else ALL.then(go); } });
+  NET.on('vsround', i => { if (NET.role === 'guest') vsPlay(i); });
+  NET.on('vsres', me => { if (!MP.host || !VS.on) return; VS.res[me.i] = VS.res[me.i] || {}; VS.res[me.i][2] = me; vsCheck(me.i); });
+  NET.on('vsshow', d => { if (NET.role === 'guest') vsResult(d.i, d.r); });
+  NET.on('vsfinal', w => { if (NET.role === 'guest') { VS.wins = w; vsFinal(); } });
+  NET.on('vsagain', () => { if (NET.role === 'guest') vsBegin(); });
+
   // ---------------- script api (G) ----------------
   function run(fn) {
     if (MP.guest) return Promise.resolve();   // 2P는 이야기를 직접 진행하지 않음 (방장 화면을 따라감)
@@ -513,12 +610,13 @@
     note: i => { if (!S.st.notes.includes(i)) S.st.notes.push(i); save(); return openNotebook(i); },
     notebook: () => openNotebook(null),
     showNotebookButton: () => { if ($('btn-note').hidden) { $('btn-note').hidden = false; $('btn-note').classList.add('pulse'); tutNote(); } },
-    drawFace: () => startDraw(),
+    drawFace: () => MP.on ? mpDrawFaces() : startDraw(),
     card: (img, text, src) => new Promise(res => {
+      if (MP.on && img === 'draw_face' && MP.faces) text = '친구가 제 종이봉투에 눈을 그리고, 코를 그리고, 입을 그려 주었습니다. 저도 친구의 봉투에 얼굴을 그려 주었습니다.';
       $('card-img').src = src || IMG['card:' + img].src; $('card-text').textContent = text;
       try { const sn = JSON.parse(localStorage.getItem('whoami-seen') || '{}'); sn[img] = text; localStorage.setItem('whoami-seen', JSON.stringify(sn)); } catch (e) {}
       $('card-img').classList.toggle('clear', !!src || CARD_PNG.includes(img));
-      $('card').hidden = false; S.overlay = { el: $('card'), res, info: { kind: 'card', img, text, src: src || null } };
+      $('card').hidden = false; S.overlay = { el: $('card'), res, info: { kind: 'card', img, text, src: MP.on && MP.faces && img === 'draw_face' ? 'mine' : src || null } };
       playSfx('page', 0.45);
     }),
     tint: mode => { S.st.tint = mode; save(); },
@@ -612,8 +710,11 @@
     c.fillStyle = '#4a3020';
     [[365, 375], [535, 375]].forEach(([x, y]) => { c.beginPath(); c.ellipse(x, y, 30, 42, 0, 0, 7); c.fill(); });
   }
-  function startDraw() {
+  function startDraw(o = {}) {
     return new Promise(res => {
+      $('draw-title').textContent = o.title || '종이봉투에 내 얼굴을 그려 보세요';
+      $('draw-sub').textContent = o.sub || '마우스나 손가락으로 쓱쓱! 삐뚤어져도 괜찮아요.';
+      $('draw-cv').style.boxShadow = o.color ? `0 0 0 6px ${o.color}, 0 12px 40px rgba(0,0,0,.45)` : '';
       const cv = $('draw-cv'), c = cv.getContext('2d');
       const ink = document.createElement('canvas'); ink.width = ink.height = 900; const ic = ink.getContext('2d');
       const grain = document.createElement('canvas'); grain.width = grain.height = 900; const gc = grain.getContext('2d');
@@ -654,7 +755,7 @@
           const out = document.createElement('canvas'); out.width = 600; out.height = 700; const oc = out.getContext('2d');
           oc.drawImage(cv, 140, 110, 620, 720, 0, 0, 600, 700 * 600 / 620 * 620 / 600);
           url = out.toDataURL('image/png');
-          S.st.face = url; save();
+          if (!o.friend) { S.st.face = url; save(); }
         }
         $('draw').hidden = true; S.drawing = false; document.body.classList.remove('talking'); playSfx('page', 0.4);
         res(url);
@@ -699,9 +800,11 @@
   async function showEnding() {
     await showRecord();
     ['hud', 'topr', 'mp-chip', 'tip', 'pad'].forEach(id => { const e = $(id); if (e) e.hidden = true; });   // 엔딩 위에 버튼들이 남지 않게
-    const face = S.st.face;
-    $('ending').classList.toggle('has-face', !!face);
+    const face = S.st.face, two = !!(MP.faces && MP.faces[1] && MP.faces[2]);
+    $('ending').classList.toggle('has-face', !!face || two);
+    $('ending').classList.toggle('two', two);
     if (face) $('end-face').src = face;
+    if (two) { $('end-f1').src = MP.faces[1]; $('end-f2').src = MP.faces[2]; $('ending').querySelector('.cap').textContent = '오늘 친구와 서로 그려 준 얼굴'; }
     $('ending').hidden = false;
     S.st.ended = true; save();
   }
@@ -1428,7 +1531,7 @@
   // 인사 동그라미: 목표(30)에 닿은 뒤에도 조금 더 줄어들다 다시 커짐 — 닿는 순간 바로 사라져서 늦게 누르면 늘 실패하던 문제 해결
   const RING_R = u => 160 - 175 * u;   // u 0→1: 160 → -15 (30에 닿는 때는 u≈0.74)
   function startMini(type, opt) {
-    if (!MINION) return Promise.resolve(type === 'blow' ? 'great' : 'good');   // 끈 경우: 원래 이야기대로
+    if (!MINION && !MINION_FORCE) return Promise.resolve(type === 'blow' ? 'great' : 'good');   // 끈 경우: 원래 이야기대로
     return new Promise(res => {
       const I = MINI_INFO[type], touch = document.body.classList.contains('touch');
       $('mini-title').textContent = opt.title || I.title;
@@ -1452,6 +1555,8 @@
   function finishMini(result, word) {
     const M = S.mini; if (M.done !== null) return;
     M.done = result; M.word = word; M.doneT = 0;
+    const stars = { great: 3, good: 2, soft: 1 }[result] || (result === true ? 3 : 1);
+    MP.lastScore = M.score = stars * 100 + Math.round(M.type === 'greet' ? Math.max(0, 40 - (M.err === undefined ? 40 : M.err)) : Math.max(0, 60 - M.t * 6));
     playSfx('chime', 0.5);
   }
   function stepMini(dt) {
@@ -1489,7 +1594,7 @@
           if (a >= 2.75) finishMini('great', '둘이 같이 큰 목소리로!'); else if (a >= 1.75) finishMini('good', '좋아요! 둘이 함께!'); else finishMini('soft', '둘 다 조금 작은 목소리로…'); }
       } else
       if (tap) {   // 누르는 첫 번에 바로 판정 (예전엔 첫 번째 누름이 '준비'로만 쓰여서 늘 작은 목소리가 됐음)
-        const r = RING_R(M.ring), err = Math.abs(r - 30);
+        const r = RING_R(M.ring), err = Math.abs(r - 30); M.err = err;
         if (err < 12) finishMini('great', '완벽해요! 큰 목소리로!');
         else if (err < 28) finishMini('good', '좋아요!');
         else finishMini('soft', '조금 작은 목소리로…');
@@ -1534,7 +1639,7 @@
       c.fillStyle = 'rgba(60,35,20,.18)'; c.beginPath(); c.ellipse(0, 0, w * 0.28, 6, 0, 0, 7); c.fill();
       c.drawImage(img, col * fw, row * fh, fw, fh, -w / 2, -h, w, h); c.restore();
     };
-    const heroImg = IMG['char:' + LOOKS[S.look].char];
+    const heroImg = meSheet();
     const label = (txt, x, y, size, col = '#6b4630') => { c.font = `700 ${size}px "Gaegu", "Gowun Dodum", sans-serif`;
       c.lineWidth = 5; c.strokeStyle = '#fffaf0'; c.strokeText(txt, x, y); c.fillStyle = col; c.fillText(txt, x, y); };
     const gauge = (x, y, w, v, col, icon) => {   // 종이 라벨 모양 막대
