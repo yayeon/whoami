@@ -275,6 +275,29 @@
   #mp-wait { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 8; padding: 18px 26px; border-radius: 14px; background: #fbf3e2; border: 3px solid #6b4630;
     font: 700 20px var(--hand, sans-serif); color: #3a2a20; text-align: center; word-break: keep-all; max-width: 80cqw; }
 
+
+  #vs { position: fixed; inset: 0; z-index: 8; display: grid; place-items: center; background: url(assets/cards/front_cover.webp) center/cover; }
+  #vs::before { content: ""; position: absolute; inset: 0; background: rgba(250,242,226,.55); backdrop-filter: blur(6px); }
+  #vs-box { position: relative; width: min(90cqw, 520px); padding: 22px 26px; text-align: center; max-height: 94cqh; overflow: auto; box-sizing: border-box; }
+  #vs-box h2 { margin: 4px 0 10px; font: 700 clamp(24px, 6cqh, 36px)/1.2 var(--hand); color: var(--wood); }
+  #vs-box p { margin: 6px 0; font-size: 16px; line-height: 1.5; word-break: keep-all; }
+  #vs-box .row { display: flex; gap: 10px; margin-top: 14px; } #vs-box .row .pbtn { flex: 1; }
+  .vs-r { font-size: 14px; opacity: .65; font-weight: 700; }
+  .vs-cd { font: 700 clamp(56px, 18cqh, 96px)/1 "Gowun Dodum", sans-serif; color: #c0702a; animation: popin .4s ease both; }
+  .vs-score { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; margin: 10px 0; }
+  .vs-score > div { display: grid; gap: 2px; justify-items: center; }
+  .vs-score b { color: #fffaf0; border-radius: 12px; padding: 2px 12px; font-size: 15px; } .vs-score .p1 b { background: #5f8a3a; } .vs-score .p2 b { background: #3f6fb0; }
+  .vs-score span { font-size: 24px; color: #e0a020; letter-spacing: .05em; } .vs-score small { opacity: .6; }
+  .vs-mid { font: 700 28px "Gowun Dodum", sans-serif; color: var(--wood); }
+  .vs-score.big span { font: 700 54px "Gowun Dodum", sans-serif; color: var(--wood); }
+  #end-faces { display: none; }
+  #ending.two #end-face { display: none !important; } #ending.two #end-faces { display: flex; gap: 4cqw; justify-content: center; }
+  #end-faces figure { margin: 0; display: grid; justify-items: center; gap: 6px; }
+  #end-faces img { height: 44cqh; width: auto; filter: drop-shadow(0 10px 18px rgba(80,40,10,.35)); animation: facein 1.2s .3s cubic-bezier(.2,1.3,.5,1) both, facebob 4s 1.6s ease-in-out infinite; }
+  #end-faces figure:nth-child(2) img { animation-delay: .6s, 2s; }
+  #end-faces figcaption { font-size: clamp(13px, 2.4cqh, 16px); font-weight: 700; color: var(--wood); }
+  #end-faces b { color: #fffaf0; border-radius: 10px; padding: 1px 8px; } #end-faces .t1 { background: #5f8a3a; } #end-faces .t2 { background: #3f6fb0; }
+
   /* ---------- 직접 그리기 (종이봉투 얼굴) ---------- */
   #draw { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center; gap: 3cqw; overflow: hidden; animation: fadein .5s both; }
   #draw::before { content: ""; position: absolute; inset: -40px; background: url(assets/cards/draw_face.webp) center/cover; filter: blur(14px) brightness(.62); }
@@ -507,12 +530,13 @@
   </div>
 </div>
 <div id="mp-chip" hidden></div>
+<div id="vs" hidden><div id="vs-box" class="paper"></div></div>
 <div id="mp-wait" hidden></div>
 <div id="draw" hidden>
   <canvas id="draw-cv" width="900" height="900"></canvas>
   <div class="tools paper">
-    <div class="dt">종이봉투에 내 얼굴을 그려 보세요</div>
-    <div class="ds">마우스나 손가락으로 쓱쓱! 삐뚤어져도 괜찮아요.</div>
+    <div class="dt" id="draw-title">종이봉투에 내 얼굴을 그려 보세요</div>
+    <div class="ds" id="draw-sub">마우스나 손가락으로 쓱쓱! 삐뚤어져도 괜찮아요.</div>
     <div class="cols" id="draw-cols"></div>
     <div class="row" id="draw-size"><button data-w="9">가늘게</button><button data-w="18" class="on">보통</button><button data-w="34">굵게</button></div>
     <div class="row"><button id="draw-undo">↶ 되돌리기</button><button id="draw-clear">다 지우기</button></div>
@@ -521,6 +545,7 @@
 </div>
 <div id="ending" hidden>
   <img id="end-face" alt="내가 그린 얼굴">
+  <div id="end-faces"><figure><img id="end-f1" alt=""><figcaption><b class="t1">1P</b> 얼굴 · 2P가 그려 줌</figcaption></figure><figure><img id="end-f2" alt=""><figcaption><b class="t2">2P</b> 얼굴 · 1P가 그려 줌</figcaption></figure></div>
   <div class="cap">오늘 내가 그린 내 얼굴</div>
   <p>아직 쓰지 않은 이야기가 남아 있으니까요.</p>
   <p style="font-size:16px;opacity:.55">— 끝 —</p>
@@ -588,10 +613,10 @@
 <template id="t-album"><h2>그림첩</h2><p class="q"></p></template>
 <template id="t-new"><h2>새 게임</h2><p class="q">저장된 이야기가 있어요.<br>새로 시작하면 지금까지의 진행이 지워져요.</p></template>
 </div>
-<script src="js/data.js?v=1206c"></script>
-<script src="js/fxbake.js?v=1206c"></script>
-<script src="js/fx.js?v=1206c"></script>
-<script src="js/net.js?v=1206c"></script>
-<script src="js/engine.js?v=1206c"></script>
+<script src="js/data.js?v=1206d"></script>
+<script src="js/fxbake.js?v=1206d"></script>
+<script src="js/fx.js?v=1206d"></script>
+<script src="js/net.js?v=1206d"></script>
+<script src="js/engine.js?v=1206d"></script>
 </body>
 </html>
