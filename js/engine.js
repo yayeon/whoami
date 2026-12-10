@@ -340,7 +340,7 @@
   function hostUi() {
     const d = S.dialog, ov = S.overlay;
     return {
-      dlg: d ? { id: d.id, i: d.i, lines: d.lines } : null,
+      dlg: d ? { id: d.id, i: d.i, lines: d.lines, sel: d.sel || 0 } : null,
       ov: ov && ov.info ? ov.info : null,
       mini: S.mini ? { type: S.mini.type, opt: S.mini.opt, title: $('mini-title').textContent } : null,
       draw: !!S.drawing, end: !!S.st.ended,
@@ -350,6 +350,7 @@
     if (u.dlg) {
       if (!S.dialog || S.dialog.id !== u.dlg.id) S.dialog = { lines: u.dlg.lines, i: u.dlg.i, shown: 0, id: u.dlg.id, remote: true };
       else if (S.dialog.i !== u.dlg.i) { S.dialog.i = u.dlg.i; S.dialog.shown = 0; }
+      S.dialog.sel = u.dlg.sel || 0;
     } else S.dialog = null;
     const ov = u.ov, cur = S.overlay;
     if (cur && cur.remote && (!ov || JSON.stringify(cur.info) !== JSON.stringify(ov))) { cur.el.hidden = true; S.overlay = null; }
@@ -402,6 +403,8 @@
   NET.on('npc', d => { if (!MP.guest) return; S.off = d.off || {}; S.npcDir = d.dir || {}; if ((d.goal || '') !== S.goalText) setGoal(d.goal); });
   NET.on('ui', u => { if (MP.guest) guestUi(u); });
   NET.on('ms', m => { if (MP.guest && S.mini) Object.assign(S.mini, m); });
+  NET.on('pick', k => { const d = S.dialog; if (MP.host && d && d.choose && d.lines[d.i].opts) d.choose(k); });
+  NET.on('hover', k => { const d = S.dialog; if (MP.host && d && d.lines[d.i].opts) d.sel = k; });
   NET.on('ok', () => { if (MP.host && (S.dialog || S.overlay)) pressed.ok = true; });
   NET.on('in', d => { if (!MP.host || !S.mini) return; const r = MP.rin; if (d.tap) r.tap++; if (d.L) r.L++; if (d.R) r.R++; r.hold = !!d.hold; });
   NET.on('act', a => {
@@ -603,6 +606,19 @@
   }
   const G = {
     get st() { return S.st; },
+    // 고르기: 대사창 아래에 보기를 보여 주고, 고른 번호를 돌려줌 (고른 성격은 '오늘의 나' 칭호에 쌓임)
+    choose: (line, opts) => new Promise(res => {
+      const d = { lines: [Object.assign({}, line, { opts: opts.map(o => o.t) })], i: 0, shown: 0, sel: 0, id: ++MP.dlgId };
+      d.choose = k => {
+        if (S.dialog !== d) return;
+        S.dialog = null; renderDialog(); playSfx('chime', 0.35);
+        const tr = opts[k].tr, T = S.st.traits = S.st.traits || {};
+        if (tr) T[tr] = (T[tr] || 0) + 1;
+        (S.st.picks = S.st.picks || []).push(k);
+        res(k);
+      };
+      S.dialog = d; renderDialog();
+    }),
     say: lines => new Promise(res => { S.dialog = { lines, i: 0, shown: 0, then: res, id: ++MP.dlgId }; renderDialog(); }),
     goal: t => setGoal(t),
     setStep: n => { if (n > S.st.step && S.started) { playSfx('chime', 0.6); burst(true); } S.st.step = n; updateProgress(); save(); },
@@ -651,10 +667,35 @@
     $('dialog').classList.toggle('narration', !name);
     $('dlg-text').textContent = line.t.slice(0, Math.floor(d.shown));
     $('dialog').classList.toggle('done', d.shown >= line.t.length);
+    const box = $('dlg-opts'), showOpts = !!line.opts && d.shown >= line.t.length;
+    $('dialog').classList.toggle('choosing', !!line.opts);
+    box.hidden = !showOpts;
+    if (showOpts) {
+      if (box.dataset.id !== String(d.id)) {
+        box.dataset.id = d.id; box.innerHTML = '';
+        line.opts.forEach((t, k) => { const b = document.createElement('button'); b.className = 'opt'; b.textContent = t;
+          b.onpointerdown = e => { e.stopPropagation(); };
+          b.onclick = e => { e.stopPropagation(); pickOpt(k); };
+          b.onpointerenter = () => { if (S.dialog === d) { d.sel = k; renderDialog(); } };
+          box.appendChild(b); });
+      }
+      [...box.children].forEach((b, k) => b.classList.toggle('on', k === (d.sel || 0)));
+    } else box.dataset.id = '';
+  }
+  function pickOpt(k) {
+    const d = S.dialog; if (!d || !d.lines[d.i].opts) return;
+    if (d.remote) { NET.send('pick', k); playSfx('click', 0.25); } else if (d.choose) d.choose(k);
   }
   function stepDialog(dt) {
     const d = S.dialog, line = d.lines[d.i];
     if (d.shown < line.t.length) d.shown = Math.min(line.t.length, d.shown + dt * TSPEED);
+    if (line.opts && d.shown >= line.t.length) {   // 보기 고르기: ↑↓ 로 옮기고 Space 로 고름
+      const n = line.opts.length;
+      if (take('up') || take('left')) { d.sel = ((d.sel || 0) + n - 1) % n; playSfx('click', 0.15); if (d.remote) NET.send('hover', d.sel); }
+      if (take('down') || take('right')) { d.sel = ((d.sel || 0) + 1) % n; playSfx('click', 0.15); if (d.remote) NET.send('hover', d.sel); }
+      if (take('ok')) pickOpt(d.sel || 0);
+      renderDialog(); return;
+    }
     if (take('ok')) {
       if (d.shown < line.t.length) d.shown = line.t.length;
       else if (d.remote) { NET.send('ok'); playSfx('click', 0.2); }
@@ -778,6 +819,25 @@
       s: r => r.lift && r.lift.length ? Math.round(r.lift.reduce((a, g) => a + STARS[g], 0) / r.lift.length) : 0 },
     { ic: '🔍', d: () => '신기한 물건 3개를 구경했어요' },
   ];
+  // ---- 오늘의 나: 고른 것 + 미니 게임으로 쌓인 성격 → 칭호 ----
+  const TRAITS = [
+    { k: '다정', ic: '🌻', adj: '다정한', noun: '해바라기', why: '다른 사람 마음을 먼저 살피는 아이' },
+    { k: '용기', ic: '🦁', adj: '용감한', noun: '꼬마 사자', why: '무서워도 한 걸음 나아가는 아이' },
+    { k: '호기심', ic: '🔍', adj: '궁금한 게 많은', noun: '꼬마 탐험가', why: '궁금한 건 꼭 물어보는 아이' },
+    { k: '상상', ic: '🌈', adj: '상상이 반짝이는', noun: '구름 화가', why: '세상을 상상으로 색칠하는 아이' },
+    { k: '활발', ic: '☀️', adj: '씩씩한', noun: '햇살', why: '먼저 웃으며 인사하는 아이' },
+  ];
+  function todayTitle(st) {
+    const T = Object.assign({}, st.traits || {}), r = st.rec || {}, add = (k, n) => T[k] = (T[k] || 0) + n;
+    if (r.courage === 'great') add('용기', 1);
+    if (r.greet && r.greet.filter(g => g === 'great').length >= 2) add('활발', 1);
+    if (r.lift && r.lift.filter(g => g === 'great').length >= 2) add('다정', 0.5);
+    const order = TRAITS.map(t => t.k);
+    const rank = TRAITS.slice().sort((a, b) => (T[b.k] || 0) - (T[a.k] || 0) || order.indexOf(a.k) - order.indexOf(b.k));
+    const top = rank[0], second = rank[1];
+    const title = (T[second.k] || 0) > 0 ? `${second.adj} ${top.noun}` : `${top.adj} ${top.noun}`;
+    return { title, ic: top.ic, why: top.why, T };
+  }
   function showRecord() {
     const r = S.st.rec || {}, ul = $('rec-list'); ul.innerHTML = '';
     let got = 0, max = 0;
@@ -793,6 +853,10 @@
     const tot = $('rec-total');
     tot.style.animationDelay = (0.5 + ul.children.length * 0.45) + 's';
     tot.textContent = max ? `오늘 모은 별 ★ ${got} / ${max}` + (got === max ? ' — 정말 멋진 하루!' : got >= max - 2 ? ' — 씩씩한 하루!' : ' — 나다운 하루!') : '나다운 하루였어요!';
+    const tt = todayTitle(S.st), tb = $('rec-title');
+    tb.innerHTML = `<small>오늘의 나는…</small><b>${tt.ic} ${tt.title}</b><span>${tt.why}</span>`
+      + `<div class="tr">${TRAITS.map(t => `<i title="${t.k}">${t.ic}${'●'.repeat(Math.round(tt.T[t.k] || 0)) || '·'}</i>`).join('')}</div>`;
+    tb.style.animationDelay = (0.9 + ul.children.length * 0.45) + 's';
     $('record').hidden = false; playSfx('page', 0.45);
     [...ul.children].forEach((li, i) => setTimeout(() => playSfx('pencil', 0.18), (0.35 + i * 0.45) * 1000));
     return new Promise(res => { S.overlay = { el: $('record'), res }; document.body.classList.add('talking'); });
@@ -804,6 +868,7 @@
     $('ending').classList.toggle('has-face', !!face || two);
     $('ending').classList.toggle('two', two);
     if (face) $('end-face').src = face;
+    { const tt = todayTitle(S.st); $('end-title').textContent = `오늘의 나 — ${tt.ic} ${tt.title}`; }
     if (two) { $('end-f1').src = MP.faces[1]; $('end-f2').src = MP.faces[2]; $('ending').querySelector('.cap').textContent = '오늘 친구와 서로 그려 준 얼굴'; }
     $('ending').hidden = false;
     S.st.ended = true; save();
@@ -841,6 +906,7 @@
         else h.dir = dx < 0 ? 'left' : 'right';
       }
       tutEvent('talk');
+      if (!npc.log) (S.hops = S.hops || {})[npc.id] = S.t;   // 말을 걸면 깡충
       run(npc.talk); return;
     }
     const door = nearDoor();
@@ -912,7 +978,7 @@
     h.moving = !!(vx || vy);
     if (h.moving) {
       h.dir = vx ? (vx < 0 ? 'left' : 'right') : (vy < 0 ? 'up' : 'down');
-      const runMul = keys.run ? RUN_MULT : 1;       // Shift 누르면 달리기
+      const runMul = keys.run ? RUN_MULT : 1; h.running = !!keys.run;   // Shift 누르면 달리기
       h.anim += dt * 7 * (keys.run ? 1.6 : 1);
       const sp = (m.type === 'side' ? SIDE_SPEED : TOP_SPEED) * runMul * dt;
       if (m.type === 'side') {
@@ -981,7 +1047,7 @@
 
     // y 순서대로 그리기
     const items = visibleNpcs().map(n => ({ y: n.y + oy(n), draw: () => drawNpc(n, ...W2S(n.x + ox(n), n.y + oy(n)), k) }));
-    items.push({ y: S.hero.y, draw: () => drawHero(...W2S(S.hero.x, S.hero.y), k) });
+    items.push({ y: S.hero.y, draw: () => { drawDust(k); drawHero(...W2S(S.hero.x, S.hero.y), k); } });
     const otherHere = MP.on && MP.other.seen && MP.other.map === S.mapId;
     if (otherHere) items.push({ y: MP.other.y, draw: () => drawOther(...W2S(MP.other.x, MP.other.y), k) });
     items.sort((a, b) => a.y - b.y).forEach(i => i.draw());
@@ -1033,8 +1099,24 @@
     if (fx && fx.lamps) drawLamps(fx.lamps, cx, cy, s);
     if (EDIT) drawEditor();
     if (FXED) drawFxOverlay(cx, cy, s);
-    if (S.fade > 0) { ctx.fillStyle = `rgba(0,0,0,${S.fade})`; ctx.fillRect(0, 0, CW, CH); }
+    // 장면 전환: 그림책처럼 주인공을 중심으로 동그랗게 닫혔다 열림
+    if (S.fade > 0) {
+      const [hx, hy] = W2S(S.hero.x, S.hero.y - 40), R = Math.hypot(CW, CH) * Math.pow(1 - S.fade, 1.4);
+      ctx.save(); ctx.fillStyle = '#2a1d16';
+      ctx.beginPath(); ctx.rect(0, 0, CW, CH); if (R > 1) ctx.arc(hx, hy, R, 0, Math.PI * 2, true); ctx.fill('evenodd');
+      if (R > 1) { const g = ctx.createRadialGradient(hx, hy, R * 0.75, hx, hy, R); g.addColorStop(0, 'rgba(42,29,22,0)'); g.addColorStop(1, 'rgba(42,29,22,0.85)');
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(hx, hy, R, 0, Math.PI * 2); ctx.fill(); }
+      ctx.restore();
+    }
+    // 은은한 가장자리 그늘 (그림책 한 장처럼)
+    if (!VIG.c || VIG.w !== CW || VIG.h !== CH) {
+      VIG.c = document.createElement('canvas'); VIG.c.width = VIG.w = CW; VIG.c.height = VIG.h = CH;
+      const x = VIG.c.getContext('2d'), g = x.createRadialGradient(CW / 2, CH / 2, Math.min(CW, CH) * 0.45, CW / 2, CH / 2, Math.hypot(CW, CH) * 0.62);
+      g.addColorStop(0, 'rgba(70,40,20,0)'); g.addColorStop(1, 'rgba(70,40,20,0.22)'); x.fillStyle = g; x.fillRect(0, 0, CW, CH);
+    }
+    ctx.drawImage(VIG.c, 0, 0);
   }
+  const VIG = {};
 
   // ---------------- 배경 움직임: 햇살 · 떠다니는 것 · 불빛 ----------------
   const W2SX = (cx, cy, s) => (x, y) => [(x - cx) * s, (y - cy) * s];
@@ -1182,22 +1264,37 @@
     ctx.restore();
   }
 
+  const DUST = [];
+  function drawDust(k) {   // 달릴 때 발밑 흙먼지
+    const h = S.hero;
+    if (h.moving && h.running && S.map.type === 'side' && Math.random() < 0.35) DUST.push({ x: h.x - (h.dir === 'right' ? 14 : -14), y: h.y - 2, t: 0, r: 4 + Math.random() * 4 });
+    for (let i = DUST.length - 1; i >= 0; i--) {
+      const d = DUST[i]; d.t += 1 / 60; if (d.t > 0.6) { DUST.splice(i, 1); continue; }
+      const [x, y] = W2S(d.x, d.y - d.t * 14), a = 0.28 * (1 - d.t / 0.6);
+      ctx.fillStyle = `rgba(214,190,150,${a})`; ctx.beginPath(); ctx.arc(x, y, (d.r + d.t * 14) * k / 1.6, 0, Math.PI * 2); ctx.fill();
+    }
+  }
   function drawHero(sx, sy, k) {
     const h = S.hero;
     const sheet = meSheet();
     const fr = h.moving ? PATTERN[Math.floor(h.anim) % 4] : 1;
     const fw = sheet.width / 3, fh = sheet.height / 4;   // 시트 해상도와 상관없이 칸 크기 계산
     shadow(sx, sy, 22 * k, 8 * k);
-    const dw = 96 * k, dh = 96 * k * fh / fw;
+    const dw = 96 * k, dh = 96 * k * fh / fw * breath(0, h.moving);
     ctx.imageSmoothingEnabled = dw < fw;           // 크게 그린 그림을 줄일 땐 부드럽게
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(sheet, fr * fw, DIR_ROW[h.dir] * fh, fw, fh, Math.round(sx - dw / 2), Math.round(sy - dh + 2 * k), Math.round(dw), Math.round(dh));
     ctx.imageSmoothingEnabled = false;
   }
-  function shadow(x, y, rx, ry) {
-    ctx.fillStyle = 'rgba(40,24,16,0.28)';
-    ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); ctx.fill();
+  function shadow(x, y, rx, ry) {   // 물감이 번진 듯한 부드러운 그림자
+    ctx.save(); ctx.translate(x, y); ctx.scale(1, ry / rx);
+    const g = ctx.createRadialGradient(0, 0, rx * 0.15, 0, 0, rx * 1.15);
+    g.addColorStop(0, 'rgba(60,34,18,0.34)'); g.addColorStop(0.55, 'rgba(60,34,18,0.2)'); g.addColorStop(1, 'rgba(60,34,18,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, rx * 1.15, 0, Math.PI * 2); ctx.fill(); ctx.restore();
   }
+  // 숨쉬기 움직임은 뺌: 그림 높이가 1픽셀씩 바뀌며 떨리는 것처럼 보였음
+  const breath = () => 1;
+  const hop = id => { const h = S.hops && S.hops[id]; if (!h) return 0; const p = (S.t - h) / 0.32; if (p >= 1) { delete S.hops[id]; return 0; } return Math.sin(p * Math.PI); };
   const personH = (n, k) => n.sprite ? 92 * k * (n.look ? n.look.h || 1 : 1) : n.log ? 30 * k : n.dog ? 44 * k : 86 * k * (n.look.h || 1) * (n.look.crouch ? 0.62 : n.sit ? 0.72 : 1);
 
   // 임시 인물 그림 (도트 시트가 오면 교체)
@@ -1210,11 +1307,11 @@
       const moving = S.anims.some(a => a.id === n.id);
       const fr = moving ? PATTERN[Math.floor(S.t * 7) % 4] : 1;
       const hh = (n.spriteH && n.spriteH[spName]) || (n.look ? n.look.h || 1 : 1);
-      const dh = 92 * k * hh / 0.96, dw = dh * fw / fh;
+      const dh0 = 92 * k * hh / 0.96, dw = dh0 * fw / fh, dh = dh0 * breath(n.x * 0.013, moving), up = hop(n.id) * 9 * k;
       if (n.fire) drawFire(x + 0.5 * dw, y + 4 * k, k);
-      shadow(x, y, 0.2 * dw, 0.06 * dw);
+      shadow(x, y, 0.2 * dw * (1 - 0.25 * up / (9 * k || 1)), 0.06 * dw);
       ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(sheet, fr * fw, DIR_ROW[dir] * fh, fw, fh, Math.round(x - dw / 2), Math.round(y - dh + 4 * k), Math.round(dw), Math.round(dh));
+      ctx.drawImage(sheet, fr * fw, DIR_ROW[dir] * fh, fw, fh, Math.round(x - dw / 2), Math.round(y - dh + 4 * k - up), Math.round(dw), Math.round(dh));
       ctx.imageSmoothingEnabled = false;
       if (showMark(n)) placeMark('npc:' + n.id, x, y - dh * 0.97 - 6 * k, k);
       return;
