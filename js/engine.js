@@ -84,12 +84,18 @@
 
   // ---------------- images ----------------
   const IMG = {};
-  const load = (key, src) => new Promise((res, rej) => {
-    const im = new Image();
-    im.onload = () => { IMG[key] = im; res(); };
-    im.onerror = () => rej(new Error('그림을 못 불러왔어요: ' + src));
-    im.src = src;
-  });
+  // 그림 받기: 순서표(prio)대로 6개씩 — 표지 → 첫 장면 → 이야기 순서대로. 게임은 첫 장면만 오면 바로 시작
+  const LQ = [], LOADP = {}; let LBUSY = 0;
+  function lpump() {
+    while (LBUSY < 6 && LQ.length) {
+      LQ.sort((a, b) => a.prio - b.prio); const j = LQ.shift(); LBUSY++;
+      const im = new Image();
+      im.onload = () => { IMG[j.key] = im; LBUSY--; j.res(); lpump(); };
+      im.onerror = () => { LBUSY--; j.rej(new Error('그림을 못 불러왔어요: ' + j.src)); lpump(); };
+      im.src = j.src;
+    }
+  }
+  const load = (key, src, prio = 5) => LOADP[key] || (LOADP[key] = new Promise((res, rej) => { LQ.push({ key, src, prio, res, rej }); setTimeout(lpump, 0); }));
 
   const DIR_ROW = { down: 0, left: 1, right: 2, up: 3 };
   const DXY = { down: [0, 1], left: [-1, 0], right: [1, 0], up: [0, -1] };
@@ -156,6 +162,10 @@
   const sideBand = m => [m.walkTop, sizeOf(m)[1] - 10];
 
   function enterMap(id, at, dir) {
+    if (!IMG['bg:' + MAPS[id].bg]) {   // 그 장면 그림이 아직 오는 중 → 다 오면 그때 들어감 (장면 전환은 어두운 채로 기다림)
+      const w = S.mapWait = mapAssets(id).then(() => { if (S.mapWait === w) S.mapWait = null; if (IMG['bg:' + MAPS[id].bg]) enterMap(id, at, dir); });
+      return;
+    }
     const m = MAPS[id];
     S.map = m; S.mapId = id;
     S.hero.x = at[0]; S.hero.y = at[1]; S.hero.dir = dir || S.hero.dir;
@@ -359,7 +369,7 @@
     if (ov && !S.overlay) {
       if (ov.kind === 'card') {
         const csrc = ov.src === 'mine' ? (MP.faces && MP.faces[2]) : ov.src;
-        $('card-img').src = csrc || IMG['card:' + ov.img].src; $('card-text').textContent = ov.text;
+        $('card-img').src = csrc || `assets/cards/${ov.img}.webp`; $('card-text').textContent = ov.text;
         $('card-img').classList.toggle('clear', !!csrc || CARD_PNG.includes(ov.img));
         $('card').hidden = false; playSfx('page', 0.45);
         S.overlay = { el: $('card'), res() {}, remote: true, info: ov };
@@ -627,14 +637,14 @@
     notebook: () => openNotebook(null),
     showNotebookButton: () => { if ($('btn-note').hidden) { $('btn-note').hidden = false; $('btn-note').classList.add('pulse'); tutNote(); } },
     drawFace: () => MP.on ? mpDrawFaces() : startDraw(),
-    card: (img, text, src) => new Promise(res => {
+    card: (img, text, src) => (src || IMG['card:' + img] ? Promise.resolve() : (LOADP['card:' + img] || Promise.resolve()).catch(() => {})).then(() => new Promise(res => {
       if (MP.on && img === 'draw_face' && MP.faces) text = '친구가 제 종이봉투에 눈을 그리고, 코를 그리고, 입을 그려 주었습니다. 저도 친구의 봉투에 얼굴을 그려 주었습니다.';
-      $('card-img').src = src || IMG['card:' + img].src; $('card-text').textContent = text;
+      $('card-img').src = src || `assets/cards/${img}.webp`; $('card-text').textContent = text;
       try { const sn = JSON.parse(localStorage.getItem('whoami-seen') || '{}'); sn[img] = text; localStorage.setItem('whoami-seen', JSON.stringify(sn)); } catch (e) {}
       $('card-img').classList.toggle('clear', !!src || CARD_PNG.includes(img));
       $('card').hidden = false; S.overlay = { el: $('card'), res, info: { kind: 'card', img, text, src: MP.on && MP.faces && img === 'draw_face' ? 'mine' : src || null } };
       playSfx('page', 0.45);
-    }),
+    })),
     tint: mode => { S.st.tint = mode; save(); },
     fade: fn => fadeDo(fn),
     hide: id => { S.st.hidden[id] = true; if (id === 'puppy') S.st.flags.puppyGone = true; },
@@ -940,6 +950,7 @@
     if (S.fading) {
       const f = S.fading; f.t += dt;
       if (!f.done && f.t >= 0.3) { f.done = true; f.fn && f.fn(); }
+      if (S.mapWait) { f.t = Math.min(f.t, 0.3); S.fade = 1; return; }   // 다음 장면 그림이 아직 오는 중
       S.fade = f.t < 0.3 ? f.t / 0.3 : Math.max(0, 1 - (f.t - 0.3) / 0.3);
       if (f.t >= 0.6) { S.fading = null; S.fade = 0; f.res(); }
       return;
@@ -1033,6 +1044,11 @@
     MK.hits = [];   // 이번 화면에 그린 느낌표들 (사람 머리 위 + 물건)
     ctx.fillStyle = '#16111a'; ctx.fillRect(0, 0, CW, CH);
     if (!S.map) return;
+    if (!bgNow()) {   // 그림이 아직 오는 중
+      ctx.fillStyle = '#2a1d16'; ctx.fillRect(0, 0, CW, CH);
+      ctx.fillStyle = 'rgba(255,243,220,.75)'; ctx.font = `${Math.round(18 * DPR)}px "Gowun Dodum", sans-serif`; ctx.textAlign = 'center';
+      ctx.fillText('그림책 장을 넘기는 중…', CW / 2, CH / 2); return;
+    }
     const s = S.scale, cx = S.cam.x, cy = S.cam.y;
     const bgc = FXON && !EDIT && BGFX.ok && S.map.type === 'side' && IMG['fx:' + S.map.bg]
       && BGFX.render(bgNow(), IMG['fx:' + S.map.bg], [cx, cy, CW / s, CH / s], S.t, { outdoor: S.map.type === 'side', wind: S.map.type === 'side' ? 1 : 1.9, sky: hasClouds(S.mapId) ? 0 : 1 });
@@ -2451,27 +2467,41 @@
     drawTitle(t / 1000);
     requestAnimationFrame(loop);
   }
-  const jobs = [];
+  const jobs = [], ess = [];
+  // 이야기 순서 (먼저 가는 장면부터 받음)
+  const ROUTE = ['kindergarten', 'kindergarten_front', 'village_road', 'potato_field', 'sheep_hill', 'hill_top', 'village_market', 'forest_path', 'antique_shop_outside', 'antique_shop', 'hero_house'];
+  const mapPrio = id => { const i = ROUTE.indexOf(id); return id === START.map ? 1 : 2 + (i < 0 ? 9 : i) * 0.1; };
+  const bgPrio = bg => Math.min(...Object.keys(MAPS).filter(id => MAPS[id].bg === bg).map(mapPrio));
+  const J = (pr, key, src, soft) => { let pm = load(key, src, pr); if (soft) pm = pm.catch(() => {}); jobs.push(pm); if (pr <= 1) ess.push(pm); return pm; };
   // 움직임을 굳힌 맵은 굳힌 바탕만 받음 (원본까지 두 번 받지 않게) — #fx 편집 때만 원본
   const BAKED_BG = {};
   if (!FXED && typeof FXBAKE !== 'undefined') Object.keys(FXBAKE).forEach(id => { if (MAPS[id]) BAKED_BG[MAPS[id].bg] = id; });
-  new Set(Object.values(MAPS).map(m => m.bg)).forEach(bg => jobs.push(BAKED_BG[bg]
-    ? load('bg:' + bg, `assets/fxbake/${BAKED_BG[bg]}_bg.webp`).then(() => { IMG[`fxb:${BAKED_BG[bg]}:bg`] = IMG['bg:' + bg]; })
-    : load('bg:' + bg, `assets/bg/${bg}.webp`)));
-  Object.values(LOOKS).forEach(l => {
-    jobs.push(load('char:' + l.char, `assets/chars/${l.char}@4x.webp`));
-    jobs.push(load('face:' + l.face, `assets/faces/${l.face}.png`));
+  J(0, 'cover', 'assets/cards/front_cover.webp', true); J(0.5, 'fx:cover', 'assets/fx/front_cover.png', true);
+  new Set(Object.values(MAPS).map(m => m.bg)).forEach(bg => {
+    const pr = bgPrio(bg);
+    if (BAKED_BG[bg]) J(pr, 'bg:' + bg, `assets/fxbake/${BAKED_BG[bg]}_bg.webp`).then(() => { IMG[`fxb:${BAKED_BG[bg]}:bg`] = IMG['bg:' + bg]; });
+    else J(pr, 'bg:' + bg, `assets/bg/${bg}.webp`);
+    J(pr + 0.05, 'fx:' + bg, `assets/fx/${bg}.png`, true);
   });
-  ['campfire', 'logs'].forEach(n => jobs.push(load('prop:' + n, `assets/props/${n}.png`)));
-  ['base', 'flame', 'smoke', 'front'].forEach(n => jobs.push(load('cf:' + n, `assets/props/campfire/${n}.png`).catch(() => {})));
-  new Set(Object.values(MAPS).map(m => m.bg)).forEach(bg => jobs.push(load('fx:' + bg, `assets/fx/${bg}.png`).catch(() => {})));
-  if (typeof FXBAKE !== 'undefined') Object.keys(FXBAKE).forEach(id => jobs.push(
-    ...(FXED ? [load(`fxb:${id}:bg`, `assets/fxbake/${id}_bg.webp`).catch(() => {})] : []), load(`fxb:${id}:pc`, `assets/fxbake/${id}_pc.webp`).catch(() => {})));
-  Object.values(FX).forEach(f => f.layer && jobs.push(load('layer:' + f.layer.img, `assets/layers/${f.layer.img}.png`).catch(() => {})));
-  jobs.push(load('cover', 'assets/cards/front_cover.webp').catch(() => {}), load('fx:cover', 'assets/fx/front_cover.png').catch(() => {}));
-  CARDS.forEach(c => jobs.push(load('card:' + c, `assets/cards/${c}.webp`)));
-  new Set(NPCS.flatMap(n => [...(n.sprites || []), typeof n.sprite === 'string' ? n.sprite : null]).filter(Boolean))
-    .forEach(sp => jobs.push(load('npc:' + sp, `assets/npc/${sp}.webp`).catch(() => console.warn('그림 없음:', sp))));
+  Object.values(LOOKS).forEach(l => { J(1, 'char:' + l.char, `assets/chars/${l.char}@4x.webp`); J(1, 'face:' + l.face, `assets/faces/${l.face}.png`); });
+  ['campfire', 'logs'].forEach(n => J(2.3, 'prop:' + n, `assets/props/${n}.png`));
+  ['base', 'flame', 'smoke', 'front'].forEach(n => J(2.3, 'cf:' + n, `assets/props/campfire/${n}.png`, true));
+  if (typeof FXBAKE !== 'undefined') Object.keys(FXBAKE).forEach(id => {
+    if (FXED) J(mapPrio(id), `fxb:${id}:bg`, `assets/fxbake/${id}_bg.webp`, true);
+    J(mapPrio(id) + 0.05, `fxb:${id}:pc`, `assets/fxbake/${id}_pc.webp`, true);
+  });
+  Object.values(FX).forEach(f => f.layer && J(2.9, 'layer:' + f.layer.img, `assets/layers/${f.layer.img}.png`, true));
+  CARDS.forEach((c, i) => J(c === START.intro.card ? 1 : 2.05 + i * 0.1, 'card:' + c, `assets/cards/${c}.webp`));
+  const spPrio = {};
+  NPCS.forEach(n => [...(n.sprites || []), typeof n.sprite === 'string' ? n.sprite : null].filter(Boolean).forEach(sp => { spPrio[sp] = Math.min(spPrio[sp] ?? 9, mapPrio(n.map)); }));
+  Object.keys(spPrio).forEach(sp => J(spPrio[sp], 'npc:' + sp, `assets/npc/${sp}.webp`).catch(() => console.warn('그림 없음:', sp)));
+  // 그 장면의 그림이 다 왔는지 (아직이면 장면 전환을 어둡게 잠깐 멈추고 기다림)
+  function mapAssets(id) {
+    const m = MAPS[id]; if (!m) return Promise.resolve();
+    const keys = ['bg:' + m.bg];
+    NPCS.filter(n => n.map === id).forEach(n => [...(n.sprites || []), typeof n.sprite === 'string' ? n.sprite : null].filter(Boolean).forEach(sp => keys.push('npc:' + sp)));
+    return Promise.all(keys.map(k => (LOADP[k] || Promise.resolve()).catch(() => {})));
+  }
   // ---------------- 시작 화면 ----------------
   const tcv = $('title-cv'), tctx = tcv.getContext('2d');
   function drawTitle(t) {
@@ -2607,8 +2637,9 @@
       save();
     });
   }
-  const ALL = Promise.all(jobs);
+  const ALL = Promise.all(ess);   // 시작에 필요한 것만 (나머지는 노는 동안 계속 받음)
   let ALLDONE = false; ALL.then(() => { ALLDONE = true; });
+  const EVERY = Promise.all(jobs.map(j => j.catch(() => {})));
   // 표지만 오면 바로 메뉴를 보여 주고, 나머지는 메뉴를 보는 동안 계속 받음
   Promise.race([ALL, Promise.all([IMG.cover ? 0 : new Promise(r => { const iv = setInterval(() => { if (IMG.cover) { clearInterval(iv); r(); } }, 50); }),
     new Promise(r => setTimeout(r, 900))])]).then(() => {
