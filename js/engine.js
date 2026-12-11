@@ -90,10 +90,22 @@
     while (LBUSY < 6 && LQ.length) {
       LQ.sort((a, b) => a.prio - b.prio); const j = LQ.shift(); LBUSY++;
       const im = new Image();
-      im.onload = () => { IMG[j.key] = im; LBUSY--; j.res(); lpump(); };
+      im.onload = () => {   // 미리 풀어 두기(decode): 처음 그릴 때 멈칫하지 않게
+        const done = () => { IMG[j.key] = im; LBUSY--; j.res(); lpump(); if (/^(bg|fx):/.test(j.key)) warmLater(im); };
+        (im.decode ? im.decode().catch(() => {}) : Promise.resolve()).then(done);
+      };
       im.onerror = () => { LBUSY--; j.rej(new Error('그림을 못 불러왔어요: ' + j.src)); lpump(); };
       im.src = j.src;
     }
+  }
+  // 받아 둔 배경을 쉬는 틈에 하나씩 GPU에 올려 둠
+  const WARMQ = []; let warmT = 0;
+  function warmLater(im) { WARMQ.push(im); if (!warmT) warmT = setTimeout(warmStep, 400); }
+  function warmStep() {
+    warmT = 0; if (!WARMQ.length) return;
+    if (S.fading || S.mini || !BGFX.ok || !FXON) { warmT = setTimeout(warmStep, 600); return; }
+    const go = () => { const im = WARMQ.shift(); BGFX.warm && BGFX.warm(im); if (WARMQ.length) warmT = setTimeout(warmStep, 350); };
+    window.requestIdleCallback ? requestIdleCallback(go, { timeout: 1500 }) : go();
   }
   const load = (key, src, prio = 5) => LOADP[key] || (LOADP[key] = new Promise((res, rej) => { LQ.push({ key, src, prio, res, rej }); setTimeout(lpump, 0); }));
 
@@ -501,12 +513,18 @@
     if (a === 'mp:go') {
       if (!NET.connected) return;
       Object.assign(MP, { on: true, host: true, guest: false, started: true });
-      NET.send('start', {});
+      NET.send('start', {}); preTint();
       $('mp-chip').hidden = false; $('mp-chip').innerHTML = '<b style="background:#5f8a3a">1P</b> 친구와 함께';
       begin(false);
     }
   }
+  function preTint() {   // 2P 옷 색을 미리 만들어 둠 (장면이 바뀔 때 멈칫하지 않게)
+    const keys = [...new Set(Object.values(LOOKS).map(l => l.char))];
+    const step = () => { const key = keys.shift(); if (!key) return; const im = IMG['char:' + key]; if (im && !TINT[key]) TINT[key] = tintSheet(im); setTimeout(step, 120); };
+    setTimeout(step, 300);
+  }
   function mpGuestBegin() {
+    preTint();
     Object.assign(MP, { on: true, host: false, guest: true, started: true });
     const go = () => {
       ensureFull();
@@ -561,6 +579,7 @@
   }
   const vsStars = n => '★'.repeat(n) + '☆'.repeat(3 - n);
   function vsBegin() {
+    if (NET.role === "guest") preTint();
     Object.assign(VS, { on: true, i: 0, res: {}, wins: { 1: 0, 2: 0 } });
     MP.side = MP.host ? 1 : 2;
     S.look = START.look; MINION_FORCE = true;
@@ -989,7 +1008,8 @@
     if (S.fading) {
       const f = S.fading; f.t += dt;
       if (!f.done && f.t >= 0.3) { f.done = true; f.fn && f.fn(); }
-      if (S.mapWait) { f.t = Math.min(f.t, 0.3); S.fade = 1; return; }   // 다음 장면 그림이 아직 오는 중
+      if (S.mapWait) { f.t = Math.min(f.t, 0.3); S.fade = 1; S.waitT = (S.waitT || 0) + dt; return; }   // 다음 장면 그림이 아직 오는 중
+      S.waitT = 0;
       S.fade = f.t < 0.3 ? f.t / 0.3 : Math.max(0, 1 - (f.t - 0.3) / 0.3);
       if (f.t >= 0.6) { S.fading = null; S.fade = 0; f.res(); }
       return;
@@ -1102,7 +1122,7 @@
 
     // y 순서대로 그리기
     const items = visibleNpcs().map(n => ({ y: n.y + oy(n), draw: () => drawNpc(n, ...W2S(n.x + ox(n), n.y + oy(n)), k) }));
-    items.push({ y: S.hero.y, draw: () => { drawDust(k); drawHero(...W2S(S.hero.x, S.hero.y), k); } });
+    items.push({ y: S.hero.y, draw: () => { try { drawDust(k, W2S); } catch (e) {} drawHero(...W2S(S.hero.x, S.hero.y), k); } });
     const otherHere = MP.on && MP.other.seen && MP.other.map === S.mapId;
     if (otherHere) items.push({ y: MP.other.y, draw: () => drawOther(...W2S(MP.other.x, MP.other.y), k) });
     items.sort((a, b) => a.y - b.y).forEach(i => i.draw());
@@ -1170,6 +1190,10 @@
       g.addColorStop(0, 'rgba(70,40,20,0)'); g.addColorStop(1, 'rgba(70,40,20,0.22)'); x.fillStyle = g; x.fillRect(0, 0, CW, CH);
     }
     ctx.drawImage(VIG.c, 0, 0);
+    if (S.mapWait && S.waitT > 0.4) {   // 다음 장면 그림을 받는 중이면 알려 줌 (멈춘 게 아니라는 표시)
+      ctx.fillStyle = 'rgba(255,243,220,.8)'; ctx.font = `${Math.round(17 * DPR)}px "Gowun Dodum", sans-serif`; ctx.textAlign = 'center';
+      ctx.fillText('그림책 장을 넘기는 중' + '.'.repeat(1 + Math.floor(S.t * 3) % 3), CW / 2, CH / 2);
+    }
   }
   const VIG = {};
 
@@ -1320,7 +1344,7 @@
   }
 
   const DUST = [];
-  function drawDust(k) {   // 달릴 때 발밑 흙먼지
+  function drawDust(k, W2S) {   // 달릴 때 발밑 흙먼지 (W2S는 draw 안에서 받아 옴)
     const h = S.hero;
     if (h.moving && h.running && S.map.type === 'side' && Math.random() < 0.35) DUST.push({ x: h.x - (h.dir === 'right' ? 14 : -14), y: h.y - 2, t: 0, r: 4 + Math.random() * 4 });
     for (let i = DUST.length - 1; i >= 0; i--) {
@@ -2503,12 +2527,13 @@
 
   // ---------------- boot ----------------
   let last = 0;
+  let loopErr = 0;
   function loop(t) {
+    requestAnimationFrame(loop);   // 한 장면에서 오류가 나도 게임 전체가 멈추지 않게 먼저 다음 장을 예약
     const dt = Math.min(0.05, (t - last) / 1000 || 0); last = t;
-    if (S.started) update(dt);
-    draw();
-    drawTitle(t / 1000);
-    requestAnimationFrame(loop);
+    try { if (S.started) update(dt); } catch (e) { if (loopErr++ < 3) console.error(e); }
+    try { draw(); } catch (e) { if (loopErr++ < 3) console.error(e); }
+    try { drawTitle(t / 1000); } catch (e) {}
   }
   const jobs = [], ess = [];
   // 이야기 순서 (먼저 가는 장면부터 받음)
@@ -2541,7 +2566,7 @@
   // 그 장면의 그림이 다 왔는지 (아직이면 장면 전환을 어둡게 잠깐 멈추고 기다림)
   function mapAssets(id) {
     const m = MAPS[id]; if (!m) return Promise.resolve();
-    const keys = ['bg:' + m.bg];
+    const keys = ['bg:' + m.bg, 'fx:' + m.bg, `fxb:${id}:pc`];
     NPCS.filter(n => n.map === id).forEach(n => [...(n.sprites || []), typeof n.sprite === 'string' ? n.sprite : null].filter(Boolean).forEach(sp => keys.push('npc:' + sp)));
     return Promise.all(keys.map(k => (LOADP[k] || Promise.resolve()).catch(() => {})));
   }

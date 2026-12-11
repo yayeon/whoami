@@ -89,5 +89,7 @@ void main(){
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     return cv;
   }
-  return { ok: true, render, canvas: cv };
+  // 미리 GPU에 올려 두기 (장면이 바뀌는 순간 멈칫하지 않게)
+  function warm(img) { if (!lost && img) try { tex(img); } catch (e) {} }
+  return { ok: true, render, canvas: cv, warm };
 })();
