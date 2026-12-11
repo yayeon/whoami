@@ -65,12 +65,13 @@ const MAPS = {
     cell: 16, walk: ["#96*37", "#66.6#24*4", ".96*9", "#96*14"],
     doors: [
       { x0: 1040, x1: 1170, to: 'kindergarten', at: [768, 880], dir: 'up', label: '유치원',
-        can: st => st.step < 2, no: [ME('오늘 유치원은 끝났어.')] },
+      },   // 유치원에는 언제든 다시 들어갈 수 있음
     ],
   },
   village_road: {
     bgm: 'morning',
     name: '마을길', type: 'side', bg: 'village_road', walkTop: 644,
+    left: 'kindergarten_front',   // 왼쪽 끝: 지나온 장소로 되돌아감
     right: 'potato_field', canRight: st => st.step >= 3,
         cell: 16, walk: ["#96*40", ".96*5", "#96*19"],
     doors: [],
@@ -79,12 +80,14 @@ const MAPS = {
     bgm: 'morning',
     name: '감자밭', type: 'side', bg: 'potato_field', walkTop: 752,
     ambient: { sfx: 'fire', x: 820, y: 790, near: 200, far: 1100, vol: 0.5 },
+    left: 'village_road',
     right: 'sheep_hill', canRight: st => st.step >= 4,     cell: 16, walk: ["#96*47", ".96*8", "#96*17"],
     doors: [],
   },
   sheep_hill: {
     bgm: 'morning',
     name: '언덕길', type: 'side', bg: 'sheep_hill', walkTop: 700,
+    left: 'potato_field',
     right: 'village_market', canRight: st => st.step >= 6,     cell: 16, walk: ["#96*21", "#89.7*1", "#88.7#1*1", "#86.8#2*1", "#85.8#3*1", "#84.8#4*1", "#83.7#6*1", "#82.7#7*1", "#80.8#8*1", "#79.8#9*1", "#78.7#11*1", "#77.7#12*1", "#75.8#13*1", "#74.8#14*1", "#73.8#15*1", "#72.7#17*1", "#71.7#18*1", "#69.8#19*1", "#68.8#20*1", "#67.7#22*1", "#66.7#23*1", "#64.8#24*1", "#63.8#25*1", "#63.7#26*1", ".96*7", "#96*13"],
     doors: [{ x0: 1400, x1: 1536, zoneY: 380, to: 'hill_top', at: [70, 795], dir: 'right', label: '언덕 위로',   // 계단 꼭대기에 닿으면 올라감
               can: st => st.step === 4, no: [ME('형은 이제 자고 있어. 조용히 지나가자.')] }],
@@ -99,6 +102,7 @@ const MAPS = {
   village_market: {
     bgm: 'market',
     name: '마을 시장', type: 'side', bg: 'village_market', walkTop: 612,
+    left: 'sheep_hill',
     right: 'forest_path', canRight: st => st.step >= 7,     cell: 16, walk: ["#96*38", ".96*8", "#96*18"],
     doors: [],
   },
@@ -107,12 +111,14 @@ const MAPS = {
     bgm: 'forest',
     name: '숲길', type: 'side', bg: 'forest_path', walkTop: 572,
     steps: 'forest',   // 숲 바닥용 발소리 (흙 발소리를 낮고 부드럽게)
+    left: 'village_market',
     right: 'antique_shop_outside', canRight: st => st.step >= 8,     cell: 16, walk: ["#96*36", ".96*8", "#96*20"],
     doors: [],
   },
   antique_shop_outside: {
     bgm: 'sunset',
     name: '골동품 가게 앞', type: 'side', bg: 'antique_shop_outside', walkTop: 684,
+    left: 'forest_path',
     right: null,
         cell: 16, walk: ["#96*39", "#73.6#17*4", ".96*7", "#96*14"],
     noTint: true,   // 배경 그림이 이미 노을이라 색을 덧입히지 않음

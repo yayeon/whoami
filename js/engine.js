@@ -187,11 +187,12 @@
     playBgm(m.bgm);
     if (EDIT) editorLoad();
     ensurePaint(S.mapId); if (FXED) fxEdLoad();
+    if (MP.on) mpChip();
     if (ON_ENTER[id]) run(ON_ENTER[id]);
   }
   // 화면을 어둡게 했다가 밝히며, 중간에 fn 실행
   function fadeDo(fn) { return new Promise(res => { S.fading = { t: 0, fn, res, done: false }; }); }
-  function transfer(id, at, dir) { if (MP.guest) return nudge('1P와 같이 다음 장면으로 가요!'); if (!S.fading) fadeDo(() => enterMap(id, at, dir)); }
+  function transfer(id, at, dir) { if (!S.fading) fadeDo(() => enterMap(id, at, dir)); }
 
   function tileAt(m, px, py) {
     const g = m.gcell || TILE, row = m.grid[Math.floor(py / g)];
@@ -286,8 +287,8 @@
   }
 
   // ================= 친구와 하기 (온라인 2인: 1P 방장 = 초록 옷, 2P 친구 = 파란 옷) =================
-  //  방장(1P)이 이야기를 진행하고, 친구(2P) 화면은 방장의 대사·컷신·미니 게임을 그대로 따라 보여 줌.
-  //  2P도 같은 맵을 자유롭게 걷고, 사람에게 말을 걸면 방장 쪽에서 이야기가 이어짐.
+  //  1P·2P가 각자 자기 이야기를 따로 진행함 (각자 다른 장소에 있어도 되고, 고르기·미니 게임도 각자).
+  //  같은 장소에 있으면 친구가 보이고 말을 걸 수 있음. 마지막 그리기 장면에서 만나 서로 얼굴을 그려 줌.
   const MP = { on: false, host: false, guest: false, started: false,
     other: { x: 0, y: 0, tx: 0, ty: 0, dir: 'down', moving: false, anim: 0, map: null, seen: false },
     rin: { tap: 0, hold: false, L: 0, R: 0 }, lastHold: false, sendT: 0, msT: 0, stT: 0, uiKey: '', stKey: '', dlgId: 0, goal: '', lastStep: 0 };
@@ -314,7 +315,7 @@
     x.putImageData(d, 0, 0); return c;
   }
   const meSheet = () => { const key = LOOKS[S.look].char, im = IMG['char:' + key]; return MP.guest || MP.side === 2 ? (TINT[key] || (TINT[key] = tintSheet(im))) : im; };
-  const otherSheet = () => { const key = LOOKS[S.look].char, im = IMG['char:' + key]; return MP.host ? (TINT[key] || (TINT[key] = tintSheet(im))) : im; };
+  const otherSheet = () => { const key = LOOKS[MP.other.look && LOOKS[MP.other.look] ? MP.other.look : S.look].char, im = IMG['char:' + key]; if (!im) return null; return MP.host ? (TINT[key] || (TINT[key] = tintSheet(im))) : im; };
   function drawOther(sx, sy, k) {
     const o = MP.other, sheet = otherSheet(); if (!sheet) return;
     const fr = o.moving ? PATTERN[Math.floor(o.anim) % 4] : 1, fw = sheet.width / 3, fh = sheet.height / 4;
@@ -323,6 +324,13 @@
     ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(sheet, fr * fw, DIR_ROW[o.dir] * fh, fw, fh, Math.round(sx - dw / 2), Math.round(sy - dh + 2 * k), Math.round(dw), Math.round(dh));
     ctx.imageSmoothingEnabled = false;
+  }
+  function emoBubble(e, x, y, k) {
+    if (!e) return; const a = Math.min(1, (e.until - S.t) * 2), f = Math.max(20, 30 * k);
+    ctx.save(); ctx.globalAlpha = a; ctx.font = `${f}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const yy = y - Math.sin(Math.min(1, (2.6 - (e.until - S.t)) * 4) * Math.PI / 2) * 6 * k;
+    ctx.fillStyle = '#fffaf0'; ctx.strokeStyle = 'rgba(107,70,48,0.5)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, yy, f * 0.8, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillText(e.e, x, yy + 1); ctx.restore();
   }
   function pTag(x, y, n, k) {   // 머리 위 '1P' '2P' 표
     const t = n + 'P', f = Math.max(11, Math.round(13 * k / (S.map.type === 'side' ? SIDE_CHAR : TOP_CHAR) * 0.9));
@@ -343,105 +351,28 @@
       o.anim = o.moving ? o.anim + dt * 7 : 0;
     }
     MP.sendT -= dt;
-    if (MP.sendT <= 0) { MP.sendT = 1 / 12; const h = S.hero; NET.send('pos', { x: Math.round(h.x), y: Math.round(h.y), dir: h.dir, moving: h.moving, map: S.mapId, look: S.look }); }
-    if (MP.host) {
-      MP.stT -= dt;
-      if (MP.stT <= 0) {
-        MP.stT = 0.25;
-        const st = JSON.stringify(noFace(S.st)); if (st !== MP.stKey) { MP.stKey = st; NET.send('st', JSON.parse(st)); }
-        NET.send('npc', { off: S.off, dir: S.npcDir, goal: S.goalText, tint: S.st.tint });
-      }
-      const u = hostUi(), key = JSON.stringify(u);
-      if (key !== MP.uiKey) { MP.uiKey = key; NET.send('ui', u); }
-      if (S.mini) { MP.msT -= dt; if (MP.msT <= 0) { MP.msT = 1 / 20; NET.send('ms', miniSnap(S.mini)); } }
-    } else if (MP.guest && o.map && o.map !== S.mapId && !S.fading) {   // 방장을 따라 다음 장면으로
-      const at = [o.tx - 60, o.ty];
-      if (!S.map) enterMap(o.map, at, o.dir); else fadeDo(() => enterMap(o.map, at, o.dir));
-    }
+    if (MP.sendT <= 0) { MP.sendT = 1 / 12; const h = S.hero; NET.send('pos', { x: Math.round(h.x), y: Math.round(h.y), dir: h.dir, moving: h.moving, map: S.mapId, look: S.look, step: S.st.step }); }
+    if (S.mini && S.mini.mp && !S.mini.remote) { MP.msT -= dt; if (MP.msT <= 0) { MP.msT = 1 / 20; NET.send('ms', miniSnap(S.mini)); } }
+    if (MP.emo) for (const w of ['me', 'other']) if (MP.emo[w] && S.t > MP.emo[w].until) MP.emo[w] = null;
   }
-  function hostUi() {
-    const d = S.dialog, ov = S.overlay;
-    return {
-      dlg: d ? { id: d.id, i: d.i, lines: d.lines, sel: d.sel || 0, picked: d.picks ? [d.picks[1] !== null, d.picks[2] !== null] : null } : null,
-      ov: ov && ov.info ? ov.info : null,
-      mini: S.mini ? { type: S.mini.type, opt: S.mini.opt, title: $('mini-title').textContent } : null,
-      draw: !!S.drawing, end: !!(S.st.ended || S.st.endingShown),
-    };
+  // 칩: 친구가 지금 어디에 있는지
+  function mpChip() {
+    const me = MP.host ? 1 : 2, o = MP.other, m = o.map && MAPS[o.map];
+    const where = !MP.on ? '' : !m ? ' · 친구를 기다리는 중' : o.map === S.mapId ? ' · 친구가 여기 있어요' : ` · ${me === 1 ? 2 : 1}P는 <span class="w">${m.name}</span>에`;
+    const html = `<b style="background:${P_COL[me]}">${me}P</b> 친구와 함께${where}`;
+    if ($('mp-chip').innerHTML !== html) $('mp-chip').innerHTML = html;
   }
-  function guestUi(u) {
-    if (u.dlg) {
-      if (!S.dialog || S.dialog.id !== u.dlg.id) S.dialog = { lines: u.dlg.lines, i: u.dlg.i, shown: 0, id: u.dlg.id, remote: true };
-      else if (S.dialog.i !== u.dlg.i) { S.dialog.i = u.dlg.i; S.dialog.shown = 0; }
-      if (S.dialog.myPick === undefined) S.dialog.sel = S.dialog.sel || 0;   // 2P는 자기 고르기는 자기가 움직임
-      S.dialog.picked = u.dlg.picked;
-    } else S.dialog = null;
-    const ov = u.ov, cur = S.overlay;
-    if (cur && cur.remote && (!ov || JSON.stringify(cur.info) !== JSON.stringify(ov))) { cur.el.hidden = true; S.overlay = null; }
-    // 2P가 혼자 수첩을 보고 있을 때 이야기 속 새 줄이 적히면 → 함께 보는 화면으로 바꿈
-    if (cur && !cur.remote && ov && ov.kind === 'note') { cur.el.hidden = true; S.overlay = null; }
-    if (ov && !S.overlay) {
-      if (ov.kind === 'card') {
-        const csrc = ov.src === 'mine' ? (MP.faces && MP.faces[2]) : ov.src;
-        $('card-img').src = csrc || `assets/cards/${ov.img}.webp`; $('card-text').textContent = ov.text;
-        $('card-img').classList.toggle('clear', !!csrc || CARD_PNG.includes(ov.img));
-        $('card').hidden = false; playSfx('page', 0.45);
-        S.overlay = { el: $('card'), res() {}, remote: true, info: ov };
-      } else if (ov.kind === 'note') {
-        if (ov.notes) S.st.notes = ov.notes.slice();   // 방금 적은 줄까지 바로 보이게
-        $('btn-note').hidden = false;
-        openNotebook(ov.fresh); Object.assign(S.overlay, { remote: true, info: ov });
-      }
-    }
-    if (u.mini && !S.mini) {
-      const I = MINI_INFO[u.mini.type];
-      $('mini-title').textContent = u.mini.title || I.title; $('mini-hint').innerHTML = I.mp;
-      $('mini').hidden = false; for (const k in pressed) pressed[k] = false;
-      S.mini = { type: u.mini.type, opt: u.mini.opt || {}, t: 0, g: 0, done: null, doneT: 0, pops: [], remote: true };
-    } else if (!u.mini && S.mini) { $('mini').hidden = true; S.mini = null; keys.ok = false; }
-    if (u.end && !MP.ended) { MP.ended = true; setTimeout(showEnding, 600); }   // 마지막 기록이 먼저 도착하도록 잠깐 기다림
-    renderDialog();
-  }
-  function guestMini() {   // 2P: 누른 것만 방장에게 보내고, 그림은 방장이 보낸 상태로
-    const tap = take('ok'), L = take('left'), R = take('right'), hold = !!keys.ok;
-    if (tap || L || R || hold !== MP.lastHold) NET.send('in', { tap, L, R, hold });
-    MP.lastHold = hold;
-    drawMini();
-  }
-  function guestAct() {   // 2P가 Space: 가까운 사람/물건 이야기를 방장 쪽에서 이어 줌
-    const npc = nearestNpc();
-    if (npc) { NET.send('act', { npc: npc.id }); return; }
-    const ex = findExamine();
-    if (ex) NET.send('act', { ex: EXAMINES.indexOf(ex) });
-  }
-  NET.on('pos', d => { const o = MP.other; o.tx = d.x; o.ty = d.y; o.dir = d.dir; o.moving = d.moving; o.map = d.map;
-    if (!o.seen) { o.x = d.x; o.y = d.y; o.seen = true; } if (MP.guest && d.look && d.look !== S.look) S.look = d.look; });
-  NET.on('st', st => {
-    if (!MP.guest) return;
-    const prev = S.st.step, face = S.st.face;
-    S.st = st; if (face) S.st.face = face; S.st.tut = TUT.length;
-    if (MP.started && st.step > prev) { playSfx('chime', 0.6); burst(true); }
-    updateProgress();
-    if (S.st.notes.length || S.st.step >= 3) $('btn-note').hidden = false;
-  });
-  NET.on('npc', d => { if (!MP.guest) return; S.off = d.off || {}; S.npcDir = d.dir || {}; if ((d.goal || '') !== S.goalText) setGoal(d.goal); });
-  NET.on('ui', u => { if (MP.guest) guestUi(u); });
-  NET.on('ms', m => { if (MP.guest && S.mini) Object.assign(S.mini, m); });
-  NET.on('pick', k => { const d = S.dialog; if (MP.host && d && d.choose && d.lines[d.i].opts) d.choose(k, 2); });
-  NET.on('hover', () => {});
-  NET.on('ok', () => { if (MP.host && (S.dialog || S.overlay)) pressed.ok = true; });
-  NET.on('in', d => { if (!MP.host || !S.mini) return; const r = MP.rin; if (d.tap) r.tap++; if (d.L) r.L++; if (d.R) r.R++; r.hold = !!d.hold; });
-  NET.on('act', a => {
-    if (!MP.host || S.dialog || S.overlay || S.busy || S.mini || S.fading || S.drawing) return;
-    if (a.npc) { const n = visibleNpcs().find(q => q.id === a.npc); if (n && n.talk) run(n.talk); }
-    else if (a.ex >= 0) { const e = EXAMINES[a.ex]; if (e && e.map === S.mapId) run(e.run); }
-  });
+  NET.on('pos', d => { const o = MP.other, moved = o.map !== d.map; o.tx = d.x; o.ty = d.y; o.dir = d.dir; o.moving = d.moving; o.map = d.map; o.look = d.look; o.step = d.step;
+    if (!o.seen || moved) { o.x = d.x; o.y = d.y; o.seen = true; } if (moved && MP.started) mpChip(); });
   NET.on('full', () => { mpStatus('그 방에는 이미 친구가 있어요.', true); NET.leave(); });
   NET.on('start', () => { if (NET.role === 'guest') mpGuestBegin(); });
   NET.on('close', () => {
     if (MP.onFace) { const f = MP.onFace; MP.onFace = null; f(null); }
-    if (S.dialog && S.dialog.release) { MP.on = false; S.dialog.release(); }
-    if (MP.started && MP.host) { toast('2P와 연결이 끊겼어요. 혼자 계속해요'); MP.on = false; MP.other.seen = false; $('mp-chip').hidden = true; }
-    else if (MP.started && MP.guest) { $('mp-wait').hidden = false; $('mp-wait').textContent = '1P와 연결이 끊겼어요. 처음 화면으로 돌아가요…'; setTimeout(() => location.reload(), 2500); }
+    if (MP.onReady) { const f = MP.onReady; MP.onReady = null; f('solo'); }
+    if (MP.callRes) MP.callRes(false); if (MP.call) { MP.call = null; $('call').hidden = true; }
+    if (S.mini && S.mini.remote) { $('mini').hidden = true; S.mini = null; }
+    if (S.mini && S.mini.mp) S.mini.mp = false;
+    if (MP.started && !VS.on) { toast(`${MP.host ? 2 : 1}P 친구와 연결이 끊겼어요. 혼자 계속해요`); MP.on = false; MP.other.seen = false; $('mp-chip').hidden = true; }
     else if (VS.on) { vsShow('<h2>친구와 연결이 끊겼어요</h2><p>처음 화면으로 돌아가요…</p>'); setTimeout(() => location.reload(), 2500); }
     else if (T.panel === 'host') { mpStatus('친구가 나갔어요. 다시 기다리는 중…'); NET.leave(); mpHost(); }
     else if (T.panel === 'join') mpStatus('연결이 끊겼어요.', true);
@@ -514,7 +445,7 @@
       if (!NET.connected) return;
       Object.assign(MP, { on: true, host: true, guest: false, started: true });
       NET.send('start', {}); preTint();
-      $('mp-chip').hidden = false; $('mp-chip').innerHTML = '<b style="background:#5f8a3a">1P</b> 친구와 함께';
+      $('mp-chip').hidden = false; mpChip();
       begin(false);
     }
   }
@@ -526,41 +457,127 @@
   function mpGuestBegin() {
     preTint();
     Object.assign(MP, { on: true, host: false, guest: true, started: true });
-    const go = () => {
-      ensureFull();
-      S.started = true; $('title').classList.add('out'); setTimeout(() => $('title').hidden = true, 700);
-      for (const k in keys) keys[k] = false; for (const k in pressed) pressed[k] = false;
-      S.look = START.look; S.st.tut = TUT.length;
-      showHud(); if (AC) AC.resume();
-      $('mp-chip').hidden = false; $('mp-chip').innerHTML = '<b style="background:#3f6fb0">2P</b> 친구와 함께';
-    };
-    if (ALLDONE) go(); else { $('tpanel').hidden = true; $('loading').hidden = false; $('title-hint').textContent = '그림책을 펼치는 중…'; ALL.then(go); }
+    $('tpanel').hidden = true;
+    $('mp-chip').hidden = false; mpChip();
+    begin(false);   // 2P도 자기 이야기를 처음부터 (1P와 따로 진행)
   }
+
 
 
   // ---- 서로 얼굴 그려 주기: 1P는 2P의 봉투에, 2P는 1P의 봉투에 그림 → 마지막에 서로 받은 얼굴 ----
   const mpWait = t => { const w = $('mp-wait'); w.textContent = t || ''; w.hidden = !t; };
-  async function mpDrawFaces() {   // 방장 쪽 (이야기 속 그리기 장면)
-    MP.faceFrom2 = null; MP.faces = null;
-    const got2 = new Promise(r => { MP.onFace = r; });
-    NET.send('drawStart', {});
-    const mine = await startDraw({ friend: true, title: '친구(2P)의 종이봉투에 얼굴을 그려 주세요', sub: '다 그리면 친구에게 선물로 가요. 삐뚤어져도 괜찮아요!', color: P_COL[2] });
-    if (!MP.faceFrom2 && MP.on) mpWait('2P 친구가 다 그릴 때까지 기다리는 중…');
-    const theirs = MP.on ? await got2 : null;
-    mpWait('');
-    MP.faces = { 1: theirs, 2: mine };
-    S.st.face = theirs || null;
-    NET.send('faces', MP.faces);
-    return theirs;
-  }
-  NET.on('face', url => { if (!MP.host) return; MP.faceFrom2 = url || ''; if (MP.onFace) { const f = MP.onFace; MP.onFace = null; f(url || null); } });
-  NET.on('drawStart', async () => {
-    if (!MP.guest) return;
-    const mine = await startDraw({ friend: true, title: '친구(1P)의 종이봉투에 얼굴을 그려 주세요', sub: '다 그리면 친구에게 선물로 가요. 삐뚤어져도 괜찮아요!', color: P_COL[1] });
+  //  각자 이야기를 하다가 먼저 그리기 장면에 온 사람이 친구를 기다림 (기다리기 싫으면 혼자 그릴 수도 있음)
+  async function mpDrawFaces() {
+    if (!MP.on || MP.friendSolo) return startDraw();
+    const me = myP(), other = me === 1 ? 2 : 1;
+    NET.send('drawReady', {});
+    if (!MP.friendReady) {
+      const r = await new Promise(res => {
+        MP.onReady = res;
+        const w = $('mp-wait'); w.hidden = false;
+        w.innerHTML = `<b>${other}P 친구를 기다리는 중…</b><br><small>${MP.other.map && MAPS[MP.other.map] ? `친구는 지금 <b>${MAPS[MP.other.map].name}</b>에 있어요.<br>` : ''}친구도 여기까지 오면 서로의 종이봉투에 얼굴을 그려 줘요.</small><br><button class="pbtn paper" id="mp-solo">혼자 먼저 그리기</button>`;
+        $('mp-solo').onclick = e => { e.stopPropagation(); if (MP.onReady) { MP.onReady = null; res('solo'); } };
+      });
+      mpWait('');
+      if (r === 'solo') { NET.send('drawSolo', {}); return startDraw(); }
+    }
+    playSfx('chime', 0.5);
+    const mine = await startDraw({ friend: true, title: `친구(${other}P)의 종이봉투에 얼굴을 그려 주세요`, sub: '다 그리면 친구에게 선물로 가요. 삐뚤어져도 괜찮아요!', color: P_COL[other] });
     NET.send('face', mine || '');
-    if (!MP.faces) mpWait('1P 친구가 다 그릴 때까지 기다리는 중…');
+    if (MP.gotFace === undefined && MP.on) mpWait(`${other}P 친구가 다 그릴 때까지 기다리는 중…`);
+    const theirs = MP.gotFace !== undefined ? MP.gotFace : await new Promise(r => { MP.onFace = r; });
+    mpWait('');
+    MP.faces = { [me]: theirs || null, [other]: mine || null };
+    S.st.face = theirs || null;
+    return theirs || null;
+  }
+  NET.on('drawReady', () => { MP.friendReady = true; if (MP.onReady) { const f = MP.onReady; MP.onReady = null; f('both'); } });
+  NET.on('drawSolo', () => { MP.friendSolo = true; if (MP.onReady) { const f = MP.onReady; MP.onReady = null; f('solo'); } });
+  NET.on('face', url => { MP.gotFace = url || ''; if (MP.onFace) { const f = MP.onFace; MP.onFace = null; f(url || null); } });
+  NET.on('endTitle', t => { MP.friendTitle = t; if (!$('record').hidden) renderTitles(); if (!$('ending').hidden) endCaptions(); });
+
+  // ---- 미니 게임은 둘이 같이: 시작하는 사람이 친구를 부름 → 친구 화면에 '친구가 불러요!' 외침 ----
+  let CALLID = 0;
+  function mpCall(type, opt) {
+    return new Promise(res => {
+      const id = ++CALLID, other = myP() === 1 ? 2 : 1, I = MINI_INFO[type];
+      let left = 15, iv = null;
+      const end = ok => { if (MP.callRes !== fin) return; MP.callRes = null; clearInterval(iv); mpWait(''); if (!ok) NET.send('callEnd', { id }); res(ok); };
+      const fin = ok => end(ok);
+      MP.callRes = fin; MP.callId = id;
+      NET.send('call', { id, type, opt, title: opt.title || I.title, map: S.mapId, x: S.hero.x });
+      const draw = () => {
+        const w = $('mp-wait'); w.hidden = false;
+        w.innerHTML = `<b>📣 ${other}P 친구를 불렀어요!</b><br><small>'${opt.title || I.title}' 같이 하자고 외쳤어요<br>친구가 오면 둘이 함께 해요 · ${left}초</small><br><button class="pbtn paper" id="mp-solo">혼자 할게요</button>`;
+        $('mp-solo').onclick = e => { e.stopPropagation(); fin(false); };
+      };
+      draw(); playSfx('chime', 0.4);
+      iv = setInterval(() => { left--; if (left <= 0) fin(false); else if (MP.callRes === fin) draw(); }, 1000);
+    });
+  }
+  NET.on('callYes', d => { if (MP.callRes && d.id === MP.callId) { toast(`${myP() === 1 ? 2 : 1}P 친구가 왔어요! 같이 해요`); MP.callRes(true); } });
+  NET.on('callNo', d => { if (MP.callRes && d.id === MP.callId) { toast('친구가 지금은 바빠요. 혼자 해 볼까요?'); MP.callRes(false); } });
+  // 친구 쪽: 외침 효과
+  NET.on('call', d => {
+    if (!MP.on) return;
+    if (S.mini || S.drawing || S.overlay || !$('ending').hidden) { NET.send('callNo', { id: d.id }); return; }
+    const me = S.mapId, ri = id => ROUTE.indexOf(id);
+    const side = d.map === me ? (d.x < S.hero.x ? 'l' : 'r') : (ri(d.map) < ri(me) ? 'l' : 'r');
+    const el = $('call'), other = myP() === 1 ? 2 : 1, place = MAPS[d.map] ? MAPS[d.map].name : '';
+    el.className = side; el.dataset.id = d.id; el.style.setProperty('--pc', P_COL[other]);
+    el.querySelector('.who').textContent = `${other}P 친구가 불러요!`;
+    el.querySelector('.what').textContent = `${d.map === me ? '바로 옆' : place}에서 '${d.title}' 같이 하재요`;
+    el.hidden = false; el.classList.remove('go'); void el.offsetWidth; el.classList.add('go');
+    MP.call = d; playSfx('chime', 0.55); setTimeout(() => playSfx('click', 0.4), 180);
+    clearTimeout(MP.callT); MP.callT = setTimeout(() => callAnswer(false, true), 15000);
   });
-  NET.on('faces', f => { if (!MP.guest) return; MP.faces = f; S.st.face = f[2] || null; mpWait(''); });
+  NET.on('callEnd', d => { if (MP.call && MP.call.id === d.id) { $('call').hidden = true; MP.call = null; } });
+  function callAnswer(yes, quiet) {
+    const d = MP.call; if (!d) return;
+    MP.call = null; $('call').hidden = true; clearTimeout(MP.callT);
+    if (yes && (S.mini || S.drawing || S.overlay)) yes = false;
+    NET.send(yes ? 'callYes' : 'callNo', { id: d.id });
+    if (!yes) return;
+    const I = MINI_INFO[d.type];
+    $('mini-title').textContent = d.title || I.title; $('mini-hint').innerHTML = I.mp;
+    $('mini').hidden = false; for (const k in pressed) pressed[k] = false;
+    S.mini = { type: d.type, opt: d.opt || {}, t: 0, g: 0, done: null, doneT: 0, pops: [], remote: true, mp: true };
+  }
+  $('call-yes').onclick = e => { e.stopPropagation(); callAnswer(true); };
+  $('call-no').onclick = e => { e.stopPropagation(); callAnswer(false); };
+  function remoteMini() {   // 친구 미니 게임을 같이 할 때: 누른 것만 보내고, 그림은 친구가 보낸 상태로
+    if (MP.call) { MP.call = null; $('call').hidden = true; }
+    const tap = take('ok'), L = take('left'), R = take('right'), hold = !!keys.ok;
+    if (tap || L || R || hold !== MP.lastHold) NET.send('in', { tap, L, R, hold });
+    MP.lastHold = hold;
+    drawMini();
+  }
+  NET.on('ms', m => { if (S.mini && S.mini.remote) Object.assign(S.mini, m, { remote: true }); });
+  NET.on('in', d => { const M = S.mini; if (!M || !M.mp || M.remote) return; const r = MP.rin; if (d.tap) r.tap++; if (d.L) r.L++; if (d.R) r.R++; r.hold = !!d.hold; });
+  NET.on('mend', d => { if (!S.mini || !S.mini.remote) return; setTimeout(() => { if (S.mini && S.mini.remote) { $('mini').hidden = true; S.mini = null; keys.ok = false; toast(`같이 해서 '${d.title}' 성공! 고마워요 💛`); } }, 300); });
+  // ---- 친구에게 말 걸기 (같은 장소에 있을 때 Space) ----
+  const EMO = ['👋', '🤝', '🔍', '🌈'];
+  function nearFriend() {
+    const o = MP.other, h = S.hero;
+    if (!MP.on || !o.seen || o.map !== S.mapId) return false;
+    const dx = Math.abs(o.x - h.x), dy = Math.abs(o.y - h.y);
+    return S.map.type === 'side' ? dx < 150 && dy < 90 : Math.hypot(dx, dy) < 90 * (S.map.charScale || 1);
+  }
+  async function friendTalk(G) {
+    const other = myP() === 1 ? 2 : 1, key = 'friend_' + S.mapId, first = !S.st.flags[key];
+    S.st.flags[key] = true;   // 칭호에는 장소마다 한 번만 쌓임
+    const opts = [{ t: '👋 손을 크게 흔든다', tr: '활발' }, { t: '🤝 "우리 같이 가자!"', tr: '다정' }, { t: '🔍 "저기엔 뭐가 있을까?"', tr: '호기심' }, { t: '🌈 "우리 모험가 놀이 하자!"', tr: '상상' }]
+      .map(o => first ? o : { t: o.t });
+    const k = await G.choose({ t: `${other}P 친구가 옆에 있어요. 뭐라고 할까요?` }, opts);
+    NET.send('emote', k); MP.emo = MP.emo || {}; MP.emo.me = { e: EMO[k], until: S.t + 2.6 };
+    await G.say([[{ t: '저는 친구에게 손을 크게 흔들었습니다. 친구도 저를 보고 웃었습니다.' }],
+      [{ t: '"우리 같이 가자!" 친구가 고개를 끄덕였습니다. 혼자 걷던 길이 조금 덜 넓어 보였습니다.' }],
+      [{ t: '"저기엔 뭐가 있을까?" 친구와 저는 같은 곳을 바라보았습니다.' }],
+      [{ t: '"우리 모험가 놀이 하자!" 오늘 걷는 길이 커다란 모험 지도처럼 느껴졌습니다.' }]][k]);
+  }
+  const EMO_TXT = ['손을 크게 흔들어요', '"우리 같이 가자!" 해요', '"저기엔 뭐가 있을까?" 물어요', '"우리 모험가 놀이 하자!" 해요'];
+  NET.on('emote', k => { if (!MP.on) return; MP.emo = MP.emo || {}; MP.emo.other = { e: EMO[k] || '💬', until: S.t + 2.6 };
+    toast(`${MP.host ? 2 : 1}P 친구가 ${EMO_TXT[k] || '말을 걸어요'} ${EMO[k] || ''}`); playSfx('click', 0.35); });
 
   // ---- 미니 게임 대결: 네 판을 각자 화면에서 동시에 하고 점수 비교 ----
   const VS_ROUNDS = [
@@ -631,7 +648,6 @@
 
   // ---------------- script api (G) ----------------
   function run(fn) {
-    if (MP.guest) return Promise.resolve();   // 2P는 이야기를 직접 진행하지 않음 (방장 화면을 따라감)
     S.busy++;
     return Promise.resolve().then(() => fn(G)).catch(e => console.error(e)).finally(() => { S.busy--; });
   }
@@ -639,7 +655,7 @@
     get st() { return S.st; },
     // 고르기: 대사창 아래에 보기를 보여 주고, 고른 번호를 돌려줌 (고른 성격은 '오늘의 나' 칭호에 쌓임)
     choose: (line, opts) => new Promise(res => {
-      const d = { lines: [Object.assign({}, line, { opts: opts.map(o => o.t) })], i: 0, shown: 0, sel: 0, id: ++MP.dlgId, mp: MP.on, picks: { 1: null, 2: null } };
+      const d = { lines: [Object.assign({}, line, { opts: opts.map(o => o.t) })], i: 0, shown: 0, sel: 0, id: ++MP.dlgId, mp: false, picks: { 1: null, 2: null } };
       const addTr = (key, k) => { const tr = opts[k] && opts[k].tr, T = S.st[key] = S.st[key] || {}; if (tr) T[tr] = (T[tr] || 0) + 1; };
       const finish = () => {
         S.dialog = null; renderDialog(); playSfx('chime', 0.35);
@@ -733,9 +749,9 @@
       const mine = d.remote ? d.myPick : d.picks && d.picks[1];
       [...box.querySelectorAll('.opt')].forEach((b, k) => { b.classList.toggle('on', k === (mine ?? d.sel ?? 0)); b.classList.toggle('picked', mine !== null && mine !== undefined && k === mine); });
       let st = box.querySelector('.st');
-      const waitOther = MP.on && (d.remote ? d.myPick !== undefined && !(d.picked && d.picked[0]) : d.picks && d.picks[1] !== null && d.picks[2] === null);
-      const otherDone = MP.on && (d.remote ? d.picked && d.picked[0] : d.picks && d.picks[2] !== null);
-      const txt = !MP.on ? '' : waitOther ? '친구가 고르는 중…' : otherDone && (d.remote ? d.myPick === undefined : d.picks[1] === null) ? '친구는 다 골랐어요! 나도 골라 보세요' : '각자 마음대로 골라요 · 고른 대로 서로 다른 아이가 돼요';
+      const waitOther = (d.mp || d.remote) && (d.remote ? d.myPick !== undefined && !(d.picked && d.picked[0]) : d.picks && d.picks[1] !== null && d.picks[2] === null);
+      const otherDone = (d.mp || d.remote) && (d.remote ? d.picked && d.picked[0] : d.picks && d.picks[2] !== null);
+      const txt = !(d.mp || d.remote) ? '' : waitOther ? '친구가 고르는 중…' : otherDone && (d.remote ? d.myPick === undefined : d.picks[1] === null) ? '친구는 다 골랐어요! 나도 골라 보세요' : '각자 마음대로 골라요 · 고른 대로 서로 다른 아이가 돼요';
       if (txt) { if (!st) { st = document.createElement('div'); st.className = 'st'; box.appendChild(st); } st.textContent = txt; } else if (st) st.remove();
     } else box.dataset.id = '';
   }
@@ -785,7 +801,7 @@
   }
   $('btn-note').onclick = () => { if (!S.busy && !S.dialog && !S.overlay) openNote(); };
   // 수첩은 각자 펼쳐 봄 (2P도 같은 수첩 내용을 자기 화면에서 열어 볼 수 있음)
-  function openNote() { if (MP.guest) { if (!S.mini && !S.drawing) openNotebook(null); } else run(() => openNotebook(null)); }
+  function openNote() { run(() => openNotebook(null)); }
 
 
   // ---------------- 직접 그리기: 종이봉투 얼굴 ----------------
@@ -899,6 +915,27 @@
     const title = (T[second.k] || 0) > 0 ? `${second.adj} ${top.noun}` : `${top.adj} ${top.noun}`;
     return { title, ic: top.ic, why: top.why, T };
   }
+  // '오늘의 나' 칭호: 내 것 + (친구와 하기라면) 친구가 보내 준 칭호
+  const myTitle = () => { const t = todayTitle(S.st, 1); return { title: t.title, ic: t.ic, why: t.why, T: t.T }; };
+  function renderTitles() {
+    const tb = $('rec-title'), me = myP(), other = me === 1 ? 2 : 1, two = MP.started && !S.vs;
+    const block = (tt, who) => tt
+      ? `<div class="pt${who === me ? ' me' : ''}">${two ? `<em class="t${who}">${who}P${who === me ? ' (나)' : ''}</em>` : '<small>오늘의 나는…</small>'}<b>${tt.ic} ${tt.title}</b><span>${tt.why}</span>`
+        + `<div class="tr">${TRAITS.map(t => `<i title="${t.k}">${t.ic}${'●'.repeat(Math.round(tt.T[t.k] || 0)) || '·'}</i>`).join('')}</div></div>`
+      : `<div class="pt"><em class="t${who}">${who}P</em><b>…</b><span>친구는 아직 여행 중이에요</span></div>`;
+    const mine = myTitle(), b = { [me]: mine, [other]: MP.friendTitle || null };
+    tb.classList.toggle('two', two);
+    tb.innerHTML = two ? `<small>오늘 우리는 서로 다른 아이였어요</small><div class="pts">${block(b[1], 1)}${block(b[2], 2)}</div>` : block(mine, 1);
+  }
+  function endCaptions() {
+    const me = myP(), mine = myTitle(), ft = MP.friendTitle, two = MP.started && !S.vs;
+    $('end-title').textContent = `오늘의 나 — ${mine.ic} ${mine.title}`;
+    if (!two) return;
+    const b = { [me]: mine, [me === 1 ? 2 : 1]: ft };
+    $('end-faces').querySelectorAll('figcaption').forEach((fc, i) => { const t = b[i + 1];
+      fc.innerHTML = `<b class="t${i + 1}">${i + 1}P</b> ${t ? t.ic + ' ' + t.title : '…'}<br><small>${i ? '1P' : '2P'}가 그려 준 얼굴</small>`; });
+    if (MP.faces && MP.faces[1] && MP.faces[2]) $('end-title').textContent = '오늘 우리는 서로 다른 아이였어요';
+  }
   function showRecord() {
     const r = S.st.rec || {}, ul = $('rec-list'); ul.innerHTML = '';
     let got = 0, max = 0;
@@ -914,29 +951,22 @@
     const tot = $('rec-total');
     tot.style.animationDelay = (0.5 + ul.children.length * 0.45) + 's';
     tot.textContent = max ? `오늘 모은 별 ★ ${got} / ${max}` + (got === max ? ' — 정말 멋진 하루!' : got >= max - 2 ? ' — 씩씩한 하루!' : ' — 나다운 하루!') : '나다운 하루였어요!';
-    const tb = $('rec-title'), block = (who, label) => { const tt = todayTitle(S.st, who);
-      return `<div class="pt${who === myP() ? ' me' : ''}">${label ? `<em class="t${who}">${label}</em>` : '<small>오늘의 나는…</small>'}<b>${tt.ic} ${tt.title}</b><span>${tt.why}</span>`
-        + `<div class="tr">${TRAITS.map(t => `<i title="${t.k}">${t.ic}${'●'.repeat(Math.round(tt.T[t.k] || 0)) || '·'}</i>`).join('')}</div></div>`; };
-    const two = MP.started && S.st.traits2;
-    tb.classList.toggle('two', !!two);
-    tb.innerHTML = two ? `<small>오늘 우리는 서로 다른 아이였어요</small><div class="pts">${block(1, '1P')}${block(2, '2P')}</div>` : block(1);
+    renderTitles();
+    const tb = $('rec-title');
     tb.style.animationDelay = (0.9 + ul.children.length * 0.45) + 's';
     $('record').hidden = false; playSfx('page', 0.45);
     [...ul.children].forEach((li, i) => setTimeout(() => playSfx('pencil', 0.18), (0.35 + i * 0.45) * 1000));
     return new Promise(res => { S.overlay = { el: $('record'), res }; document.body.classList.add('talking'); });
   }
   async function showEnding() {
-    if (MP.host) S.st.endingShown = true;   // 친구 화면도 같은 때에 '오늘의 나'부터
+    if (MP.on) NET.send('endTitle', myTitle());
     await showRecord();
     ['hud', 'topr', 'mp-chip', 'tip', 'pad'].forEach(id => { const e = $(id); if (e) e.hidden = true; });   // 엔딩 위에 버튼들이 남지 않게
     const face = S.st.face, two = !!(MP.faces && MP.faces[1] && MP.faces[2]);
     $('ending').classList.toggle('has-face', !!face || two);
     $('ending').classList.toggle('two', two);
     if (face) $('end-face').src = face;
-    { const tt = todayTitle(S.st, MP.started && S.st.traits2 ? myP() : 1); $('end-title').textContent = `오늘의 나 — ${tt.ic} ${tt.title}`;
-      if (MP.started && S.st.traits2) { const a = todayTitle(S.st, 1), b = todayTitle(S.st, 2);
-        $('end-faces').querySelectorAll('figcaption').forEach((fc, i) => { const t = i ? b : a; fc.innerHTML = `<b class="t${i + 1}">${i + 1}P</b> ${t.ic} ${t.title}<br><small>${i ? '1P' : '2P'}가 그려 준 얼굴</small>`; });
-        $('end-title').textContent = '오늘 우리는 서로 다른 아이였어요'; } }
+    endCaptions();
     if (two) { $('end-f1').src = MP.faces[1]; $('end-f2').src = MP.faces[2]; $('ending').querySelector('.cap').textContent = '오늘 친구와 서로 그려 준 얼굴'; }
     $('ending').hidden = false;
     S.st.ended = true; save();
@@ -966,6 +996,7 @@
   function tryAction() {
     const m = S.map, h = S.hero;
     const npc = nearestNpc();
+    if (!npc && nearFriend()) { run(friendTalk); return; }
     if (npc) {
       if (!npc.log && !npc.dog) {   // 서로 바라보기
         const dx = npc.x + ox(npc) - h.x, dy = npc.y - h.y;
@@ -1030,7 +1061,7 @@
       if (take('ok')) { const o = S.overlay; if (o.remote) NET.send('ok'); else { o.el.hidden = true; S.overlay = null; renderDialog(); o.res(); } }
       tutUpdate(dt); return;
     }
-    if (S.mini) { if (S.mini.remote) guestMini(); else stepMini(dt); S.hero.moving = false; tutUpdate(dt); return; }
+    if (S.mini) { if (S.mini.remote) remoteMini(); else stepMini(dt); S.hero.moving = false; tutUpdate(dt); return; }
     if (S.dialog) { stepDialog(dt); S.hero.moving = false; tutUpdate(dt); return; }
     if (DEBUG && take('look')) {
       const order = Object.keys(LOOKS);
@@ -1093,7 +1124,7 @@
     } else h.anim = 0;
     stepSounds();
     tutUpdate(dt);
-    if (take('ok')) { if (MP.guest) guestAct(); else tryAction(); }
+    if (take('ok')) tryAction();
     updateCamera(false);
   }
 
@@ -1129,7 +1160,8 @@
     if (MP.on) {   // 1P·2P 표 (머리 위)
       const tagH = 96 * k * 1.02;
       const [mx, my] = W2S(S.hero.x, S.hero.y); pTag(mx, my - tagH, MP.host ? 1 : 2, k);
-      if (otherHere) { const [ox2, oy2] = W2S(MP.other.x, MP.other.y); pTag(ox2, oy2 - tagH, MP.host ? 2 : 1, k); }
+      if (otherHere) { const [ox2, oy2] = W2S(MP.other.x, MP.other.y); pTag(ox2, oy2 - tagH, MP.host ? 2 : 1, k); emoBubble(MP.emo && MP.emo.other, ox2, oy2 - tagH - 30 * k, k); }
+      emoBubble(MP.emo && MP.emo.me, mx, my - tagH - 30 * k, k);
     }
     // 조사할 수 있는 물건 위 느낌표
     EXAMINES.forEach((ex, i) => {
@@ -1708,22 +1740,27 @@
   const RING_R = u => 160 - 175 * u;   // u 0→1: 160 → -15 (30에 닿는 때는 u≈0.74)
   function startMini(type, opt) {
     if (!MINION && !MINION_FORCE) return Promise.resolve(type === 'blow' ? 'great' : 'good');   // 끈 경우: 원래 이야기대로
+    if (MP.on && !S.vs) return mpCall(type, opt).then(j => startMini0(type, opt, j));   // 친구를 불러서 같이
+    return startMini0(type, opt, false);
+  }
+  function startMini0(type, opt, duo) {
     return new Promise(res => {
       const I = MINI_INFO[type], touch = document.body.classList.contains('touch');
       $('mini-title').textContent = opt.title || I.title;
-      $('mini-hint').innerHTML = MP.on ? I.mp : touch ? I.touch : I.desk;
+      $('mini-hint').innerHTML = duo ? I.mp : touch ? I.touch : I.desk;
       $('mini').hidden = false; MP.rin = { tap: 0, hold: false, L: 0, R: 0 };
       for (const k in pressed) pressed[k] = false;
+      let MS = null;
       const done = r => {   // 결과를 기록해 두었다가 엔딩의 '오늘의 나'에서 별로 보여 줌
         const rec = S.st.rec || (S.st.rec = {});
-        const M = S.mini, J2 = j => j === 3 ? 'great' : j === 2 ? 'good' : 'soft';
+        const M = MS, J2 = j => j === 3 ? 'great' : j === 2 ? 'good' : 'soft';
         let r1 = r, r2 = r;
         if (M && M.mp && type === 'greet') { r1 = J2(M.ja); r2 = J2(M.jb); }   // 인사는 각자 맞힌 대로
         if (type === 'greet' || type === 'lift') (rec[type] = rec[type] || []).push(r1); else rec[type] = r1;
-        if (M && M.mp) { const rec2 = S.st.rec2 || (S.st.rec2 = {}); if (type === 'greet' || type === 'lift') (rec2[type] = rec2[type] || []).push(r2); else rec2[type] = r2; }
+        if (M && M.mp) NET.send('mend', { r: r2, title: $('mini-title').textContent });   // 같이 한 친구 화면도 닫음
         res(r);
       };
-      S.mini = { type, opt, res: done, t: 0, g: 0, started: false, flinch: 0, held: false, nextBark: 1.3, bark: 0, ring: 0, loops: 0, heat: 1, pops: [], done: null, doneT: 0, word: '', next: null, slips: 0, lean: 0, hit: 0, mp: MP.on, ja: null, jb: null };
+      S.mini = MS = { type, opt, res: done, t: 0, g: 0, started: false, flinch: 0, held: false, nextBark: 1.3, bark: 0, ring: 0, loops: 0, heat: 1, pops: [], done: null, doneT: 0, word: '', next: null, slips: 0, lean: 0, hit: 0, mp: !!duo, pa: myP(), pb: myP() === 1 ? 2 : 1, ja: null, jb: null };
     });
   }
   $('mini').addEventListener('pointerdown', e => {
@@ -1891,7 +1928,7 @@
         c.drawImage(logs, -w / 2, -h / 2, w, h); c.restore(); }
       // 번갈아 누를 키 (다음 차례를 크게)
       const touch = document.body.classList.contains('touch');
-      [['L', 90, M.mp ? '1P' : touch ? '◀' : 'A'], ['R', W - 90, M.mp ? '2P' : touch ? '▶' : 'D']].forEach(([sd, x, txt]) => {
+      [['L', 90, M.mp ? (M.pa || 1) + 'P' : touch ? '◀' : 'A'], ['R', W - 90, M.mp ? (M.pb || 2) + 'P' : touch ? '▶' : 'D']].forEach(([sd, x, txt]) => {
         const on = M.done === null && (M.next ? M.next === sd : true), pulse = on ? 1 + Math.sin(t * 10) * 0.06 : 1;
         c.save(); c.translate(x, 110); c.scale(pulse, pulse);
         c.fillStyle = on ? '#fffaf0' : 'rgba(255,250,240,.45)'; c.strokeStyle = on ? '#6b4630' : 'rgba(107,70,48,.35)'; c.lineWidth = 3;
@@ -1905,8 +1942,9 @@
     if (M.mp && M.done === null) {   // 친구와 하기: 1P·2P 표시
       const chip = (x, n, on, txt) => { c.save(); c.globalAlpha = on ? 1 : 0.4; c.fillStyle = P_COL[n]; c.beginPath(); c.roundRect(x - 34, 12, 68, 24, 12); c.fill();
         c.fillStyle = '#fffaf0'; c.font = '700 14px "Gowun Dodum", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(txt, x, 25); c.restore(); };
-      if (M.type === 'courage') { chip(W / 2 - 44, 1, !!M.h1, M.h1 ? '1P 꾹!' : '1P'); chip(W / 2 + 44, 2, !!M.h2, M.h2 ? '2P 꾹!' : '2P'); }
-      if (M.type === 'greet') { const st = j => j === null ? '…' : '★'.repeat(j); chip(W / 2 - 44, 1, M.ja !== null, '1P ' + st(M.ja)); chip(W / 2 + 44, 2, M.jb !== null, '2P ' + st(M.jb)); }
+      const PA = M.pa || 1, PB = M.pb || 2;
+      if (M.type === 'courage') { chip(W / 2 - 44, PA, !!M.h1, PA + (M.h1 ? 'P 꾹!' : 'P')); chip(W / 2 + 44, PB, !!M.h2, PB + (M.h2 ? 'P 꾹!' : 'P')); }
+      if (M.type === 'greet') { const st = j => j === null ? '…' : '★'.repeat(j); chip(W / 2 - 44, PA, M.ja !== null, PA + 'P ' + st(M.ja)); chip(W / 2 + 44, PB, M.jb !== null, PB + 'P ' + st(M.jb)); }
     }
     if (M.done !== null) {
       const u = Math.min(1, M.doneT / 0.25);
