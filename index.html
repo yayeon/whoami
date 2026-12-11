@@ -303,6 +303,15 @@
   #rec-title .tr { display: flex; gap: 10px; justify-content: center; margin-top: 4px; font-size: 13px; opacity: .8; } #rec-title .tr i { font-style: normal; letter-spacing: -.05em; color: #c0702a; }
   .end-title { font: 700 clamp(17px, 3.2cqh, 24px) var(--hand) !important; color: var(--wood); margin: 2px 0 0 !important; }
 
+
+  #dlg-opts .opt.picked { border-color: #5f8a3a; background: #eef6e2; } #dlg-opts .opt.picked::after { content: '✓'; position: absolute; right: .7em; color: #5f8a3a; font-weight: 700; }
+  #dlg-opts .st { font-size: 13px; color: #8a6a4a; text-align: center; margin-top: 2px; }
+  #rec-title.two .pts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 4px; }
+  #rec-title .pt { display: grid; gap: 2px; justify-items: center; padding: 6px; border-radius: 10px; }
+  #rec-title .pt.me { background: rgba(255,255,255,.55); }
+  #rec-title.two b { font-size: clamp(17px, 3.4cqh, 22px); } #rec-title.two span { font-size: 12px; } #rec-title .tr { flex-wrap: wrap; gap: 6px; }
+  #rec-title em { font-style: normal; font-weight: 700; color: #fffaf0; border-radius: 10px; padding: 1px 10px; font-size: 13px; } #rec-title em.t1 { background: #5f8a3a; } #rec-title em.t2 { background: #3f6fb0; }
+
   /* ---------- 친구와 하기 ---------- */
   #tpanel .col { display: grid; gap: 10px; margin-top: 14px; }
   #tpanel .pbtn:disabled { opacity: .45; cursor: default; }
@@ -671,10 +680,10 @@
 <template id="t-album"><h2>그림첩</h2><p class="q"></p></template>
 <template id="t-new"><h2>새 게임</h2><p class="q">저장된 이야기가 있어요.<br>새로 시작하면 지금까지의 진행이 지워져요.</p></template>
 </div>
-<script src="js/data.js?v=1211a"></script>
-<script src="js/fxbake.js?v=1211a"></script>
-<script src="js/fx.js?v=1211a"></script>
-<script src="js/net.js?v=1211a"></script>
-<script src="js/engine.js?v=1211a"></script>
+<script src="js/data.js?v=1211b"></script>
+<script src="js/fxbake.js?v=1211b"></script>
+<script src="js/fx.js?v=1211b"></script>
+<script src="js/net.js?v=1211b"></script>
+<script src="js/engine.js?v=1211b"></script>
 </body>
 </html>
